@@ -1,3 +1,4 @@
+# Tests and lint. Releases, with their engines, are built and signed by hand (RELEASING.md).
 name: Android CI
 
 on:
@@ -5,14 +6,9 @@ on:
   push:
     branches:
       - main
-      - refactor/foundation
-      - fixes-and-puzzles
-      # Phase branches (plan D21), so every pushed step gets an installable APK.
-      - 'phase-*'
   pull_request:
     branches:
       - main
-      - refactor/foundation
 
 concurrency:
   group: android-ci-${{ github.ref }}
@@ -22,7 +18,7 @@ permissions:
   contents: read
 
 jobs:
-  test-and-build:
+  test:
     runs-on: ubuntu-latest
 
     steps:
@@ -40,34 +36,6 @@ jobs:
 
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
-
-      - name: Set up test signing key
-        # Every APK must be signed with the SAME key, or Android refuses to install it over the
-        # previous build (you would have to uninstall and lose your progress each time).
-        # The key lives in the CI_DEBUG_KEYSTORE_B64 repository secret: a base64-encoded
-        # debug keystore (password "android", alias "androiddebugkey"). It is a test key only.
-        # NEVER use it, or any APK it signs, for Google Play.
-        shell: bash
-        env:
-          CI_DEBUG_KEYSTORE_B64: ${{ secrets.CI_DEBUG_KEYSTORE_B64 }}
-        run: |
-          mkdir -p "$HOME/.android"
-          if [ -n "$CI_DEBUG_KEYSTORE_B64" ]; then
-            printf '%s' "$CI_DEBUG_KEYSTORE_B64" | base64 --decode > "$HOME/.android/debug.keystore"
-            keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey > /dev/null
-            echo "Using the saved test key from CI_DEBUG_KEYSTORE_B64."
-            exit 0
-          fi
-          echo "::warning title=No saved signing key::CI_DEBUG_KEYSTORE_B64 is not set, so this run uses a brand-new key. These APKs will NOT install over earlier builds."
-          keytool -genkeypair \
-            -keystore "$HOME/.android/debug.keystore" \
-            -storepass android \
-            -keypass android \
-            -alias androiddebugkey \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Run unit tests
         run: ./gradlew test --no-configuration-cache -Dhttps.protocols=TLSv1.2
@@ -92,92 +60,3 @@ jobs:
           name: lint-report
           path: app/build/reports/lint-results-*Debug.*
           if-no-files-found: ignore
-
-      # Stockfish 19 with its network embedded, 16 KB aligned (plan section 4.5). Built from
-      # the pinned official source once, then cached until the build script changes.
-      - name: Restore Stockfish build
-        id: stockfish-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            app/src/full/jniLibs/arm64-v8a/libstockfish.so
-            app/src/full/jniLibs/x86_64/libstockfish.so
-            stockfish-build
-          key: stockfish-${{ hashFiles('tools/build_stockfish_android.sh') }}-ndk27.2.12479018
-
-      - name: Install Android NDK r27c
-        if: steps.stockfish-cache.outputs.cache-hit != 'true'
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" > /dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
-          # hexdump embeds the network; qemu runs both paths of the arm64 binary.
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq bsdextrautils qemu-user-static > /dev/null
-
-      - name: Build Stockfish for Android
-        if: steps.stockfish-cache.outputs.cache-hit != 'true'
-        run: bash tools/build_stockfish_android.sh app/src/full/jniLibs stockfish-build/STOCKFISH_BUILD.txt
-
-      - name: Check Stockfish binaries
-        run: |
-          cat stockfish-build/STOCKFISH_BUILD.txt
-          ls -la app/src/full/jniLibs/*/libstockfish.so
-
-      - name: Upload Stockfish binaries
-        uses: actions/upload-artifact@v4
-        with:
-          name: stockfish-android
-          path: |
-            app/src/full/jniLibs/*/libstockfish.so
-            stockfish-build/STOCKFISH_BUILD.txt
-          if-no-files-found: error
-
-      # Test APKs are arm64 only (every modern phone), so they carry one copy of the engine.
-      - name: Assemble debug APK
-        run: ./gradlew assembleFullDebug -PctAbis=arm64-v8a --no-configuration-cache -Dhttps.protocols=TLSv1.2
-
-      - name: Assemble release APK
-        # R8 is on for release. A version tag signs with the release key (repository secrets,
-        # see RELEASING.md) and fails without it. Every other build signs with the throwaway test
-        # key, so the minified APK can be tried on a phone. NEVER publish a test-key build.
-        shell: bash
-        env:
-          RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
-          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
-          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            if [ -z "$RELEASE_KEYSTORE_B64" ] || [ -z "$RELEASE_STORE_PASSWORD" ] || [ -z "$RELEASE_KEY_ALIAS" ] || [ -z "$RELEASE_KEY_PASSWORD" ]; then
-              echo "::error title=No release key::Set RELEASE_KEYSTORE_B64, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS and RELEASE_KEY_PASSWORD (RELEASING.md)."
-              exit 1
-            fi
-            printf '%s' "$RELEASE_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
-            export KEYSTORE_PATH="$RUNNER_TEMP/release.keystore" STORE_PASSWORD="$RELEASE_STORE_PASSWORD"
-            export KEY_ALIAS="$RELEASE_KEY_ALIAS" KEY_PASSWORD="$RELEASE_KEY_PASSWORD" CT_VERSION="${GITHUB_REF_NAME#v}"
-          else
-            export KEYSTORE_PATH="$HOME/.android/debug.keystore" STORE_PASSWORD=android KEY_ALIAS=androiddebugkey KEY_PASSWORD=android
-          fi
-          ./gradlew assembleFullRelease -PctAbis=arm64-v8a --no-configuration-cache -Dhttps.protocols=TLSv1.2
-
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: luft-debug-apk
-          path: app/build/outputs/apk/full/debug/*.apk
-          if-no-files-found: error
-
-      - name: Upload release APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: luft-release-apk
-          path: app/build/outputs/apk/full/release/*.apk
-          if-no-files-found: warn
-
-      - name: Upload R8 mapping file
-        uses: actions/upload-artifact@v4
-        with:
-          name: luft-r8-mapping
-          path: app/build/outputs/mapping/fullRelease/mapping.txt
-          if-no-files-found: warn
-
