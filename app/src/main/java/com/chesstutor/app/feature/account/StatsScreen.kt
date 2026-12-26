@@ -111,8 +111,8 @@ fun StatsScreen(
     val period = GraphPeriod.valueOf(periodName)
     val since = period.days?.let { now - it * DAY_MS }
     val inPeriod = remember(games.games, since) { games.games.filter { since == null || it.dateMillis >= since } }
-    val whole = remember(games.games, clock, state.linkedProfile) { ClockStats.report(games.games, clock, linkedRating(state, clock)) }
-    val report = remember(inPeriod, clock, state.linkedProfile) { ClockStats.report(inPeriod, clock, linkedRating(state, clock)) }
+    val whole = remember(games.games, clock) { ClockStats.report(games.games, clock) }
+    val report = remember(inPeriod, clock) { ClockStats.report(inPeriod, clock) }
     val clockGames = remember(inPeriod, clock) { inPeriod.filter { it.timeClass == clock } }
     val accuracy = remember(clockGames, games.analysed) {
         clockGames.mapNotNull { game -> games.analysed[game.id]?.accuracyFor(game.userColor) }.takeIf { it.isNotEmpty() }?.average()
@@ -144,7 +144,7 @@ fun StatsScreen(
                     CtEmptyState(
                         icon = Icons.Rounded.Insights,
                         title = if (whole.games == 0) "No ${clock.label.lowercase()} games yet" else "No ${clock.label.lowercase()} games in this period",
-                        body = if (whole.games == 0) "Import your games or play a bot." else "Pick a longer period above.",
+                        body = if (whole.games == 0) "Play a few games against the bots." else "Pick a longer period above.",
                     )
                 } else {
                     // Results and records on one panel: figures on a sheet, not a box each (D108).
@@ -163,17 +163,6 @@ fun StatsScreen(
 }
 
 private const val DAY_MS = 86_400_000L
-
-/** The linked site's own rating for [clock], which is fresher than the last imported game. */
-private fun linkedRating(state: AppUiState, clock: TimeClass): Int? {
-    val linked = state.linkedProfile ?: return null
-    return when (clock) {
-        TimeClass.RAPID -> linked.rapidRating
-        TimeClass.BLITZ -> linked.blitzRating
-        TimeClass.BULLET -> linked.bulletRating
-        else -> null
-    }
-}
 
 /** One record: a big number and what it is, and what a tap opens. */
 internal data class Record(val value: String, val label: String, val onOpen: (() -> Unit)? = null)

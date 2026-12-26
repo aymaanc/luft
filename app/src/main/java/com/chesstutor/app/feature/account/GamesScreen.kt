@@ -67,6 +67,8 @@ fun GamesScreen(
     onOpenGame: (gameId: String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Opens the page that adds games from a PGN. */
+    onAddGames: () -> Unit = {},
 ) {
     var filter by rememberSaveable(stateSaver = GameFilterSaver) { mutableStateOf(initialFilter) }
     var filtersOpen by rememberSaveable { mutableStateOf(false) }
@@ -74,12 +76,12 @@ fun GamesScreen(
     CtScreenBackground(modifier) {
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
-                CtTopBar(title = "Games", onBack = onBack)
+                CtTopBar(title = "Games", onBack = onBack, trailing = { CtChip(text = "Add games", onClick = onAddGames) })
                 LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = CtSpacing.xl)) {
                     if (clocks.size > 1) {
                         item(key = "clocks") { ClockChips(clocks, filter.timeClass, onSelect = { filter = filter.copy(timeClass = it) }, all = true) }
                     }
-                    gamesList(games, filter, onOpenFilters = { filtersOpen = true }, onOpenGame = onOpenGame)
+                    gamesList(games, filter, onOpenFilters = { filtersOpen = true }, onOpenGame = onOpenGame, onAddGames = onAddGames)
                 }
             }
             GameFilterPage(
@@ -94,11 +96,13 @@ fun GamesScreen(
 }
 
 @Composable
-internal fun NoGames(loading: Boolean) {
+internal fun NoGames(loading: Boolean, onAddGames: () -> Unit) {
     CtEmptyState(
         icon = Icons.Rounded.SportsEsports,
         title = if (loading) "Loading your games" else "No games yet",
-        body = if (loading) "Naming the openings…" else "Play a bot from Home, or link your account.",
+        body = if (loading) "Naming the openings…" else "Play a bot from Home, or add games you played elsewhere.",
+        actionLabel = "Add games from a PGN".takeIf { !loading },
+        onAction = onAddGames,
     )
 }
 
@@ -109,9 +113,10 @@ internal fun LazyListScope.gamesList(
     filter: GameFilter,
     onOpenFilters: () -> Unit,
     onOpenGame: (String) -> Unit,
+    onAddGames: () -> Unit,
 ) {
     if (games.games.isEmpty()) {
-        item(key = "games-empty") { NoGames(loading = games.loading) }
+        item(key = "games-empty") { NoGames(loading = games.loading, onAddGames = onAddGames) }
         return
     }
     val shown = GameLibrary.filter(games.games, filter)

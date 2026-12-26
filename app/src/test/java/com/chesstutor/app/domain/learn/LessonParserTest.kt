@@ -47,7 +47,6 @@ class LessonParserTest {
         assertEquals(PieceColor.WHITE, parsed.side)
 
         val lesson = parsed.lessons.single()
-        assertEquals(Lesson.DEFAULT_XP, lesson.xp)
         assertEquals(1, lesson.quizCount)
         val explain = lesson.steps[1] as LessonStep.Explain
         assertEquals(listOf(LessonArrow("e2", "e4"), LessonArrow("d2", "d4", MarkTone.IDEA)), explain.arrows)
@@ -88,12 +87,10 @@ class LessonParserTest {
     }
 
     @Test
-    fun orientationCanBeSetAndXpLimited() {
-        val parsed = LessonParser.parseCourse(course("""{ "type": "explain", "text": "Hi", "fen": "$start" }""", lessonExtra = """, "orientation": "black", "xp": 35"""))
+    fun orientationCanBeSet() {
+        val parsed = LessonParser.parseCourse(course("""{ "type": "explain", "text": "Hi", "fen": "$start" }""", lessonExtra = """, "orientation": "black""""))
         assertEquals(PieceColor.BLACK, parsed.lessons[0].orientation)
-        assertEquals(35, parsed.lessons[0].xp)
         assertNull(parsed.side)
-        failsWith(course("""{ "type": "explain", "text": "Hi", "fen": "$start" }""", lessonExtra = """, "xp": 500"""), "xp must be")
     }
 
     @Test

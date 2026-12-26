@@ -1,5 +1,6 @@
 package com.chesstutor.app.domain
 
+import com.chesstutor.app.data.model.GameSource
 import com.chesstutor.app.data.model.GameRecord
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -34,6 +35,8 @@ object PgnFormatter {
     }
 
     fun reconstructPgnFromGameRecord(game: GameRecord): String {
+        // A set-up position cannot be replayed from the normal start, and a game from a PGN has its own players and notes.
+        if (game.source == GameSource.IMPORTED || "[FEN " in game.pgn) return game.pgn
         val sanMoves = reconstructSanMovesFromUci(game.uciMoves)
         if (sanMoves.isEmpty()) {
             return game.pgn
@@ -58,7 +61,7 @@ object PgnFormatter {
         blackElo: Int? = null,
         result: String = "*",
         date: Date = Date(),
-        event: String = "Chess Tutor Arena Match",
+        event: String = "Luft game",
         /** A game from a set-up position records it (PGN SetUp and FEN tags) and numbers from there. */
         startFen: String? = null
     ): String {
@@ -67,7 +70,7 @@ object PgnFormatter {
 
         val headerBuilder = StringBuilder()
         headerBuilder.append("[Event \"$event\"]\n")
-        headerBuilder.append("[Site \"Chess Tutor App\"]\n")
+        headerBuilder.append("[Site \"Luft\"]\n")
         headerBuilder.append("[Date \"$dateStr\"]\n")
         headerBuilder.append("[Round \"1\"]\n")
         headerBuilder.append("[White \"$whitePlayer\"]\n")

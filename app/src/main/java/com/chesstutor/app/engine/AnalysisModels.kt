@@ -13,6 +13,8 @@ data class AnalysisRequest(
      * run at full strength.
      */
     val strengthElo: Int? = null,
+    /** Told the lines found so far each time the search gets a move deeper; called on the engine's reading thread. */
+    val onProgress: ((List<EngineLine>) -> Unit)? = null,
 )
 
 /**

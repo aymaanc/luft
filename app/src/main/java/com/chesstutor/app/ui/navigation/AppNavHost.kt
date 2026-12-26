@@ -1,5 +1,7 @@
 package com.chesstutor.app.ui.navigation
 
+import com.chesstutor.app.board.LocalSquareNames
+import androidx.compose.runtime.CompositionLocalProvider
 import com.chesstutor.app.design.ctAppBackground
 import android.os.SystemClock
 import androidx.compose.animation.EnterTransition
@@ -19,7 +21,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -40,9 +41,7 @@ import com.chesstutor.app.design.CtColors
 import com.chesstutor.app.design.CtMotion
 import com.chesstutor.app.design.CtTheme
 import com.chesstutor.app.di.AppContainer
-import com.chesstutor.app.feature.update.UpdatePrompt
 import com.chesstutor.app.domain.ReviewScheduler
-import com.chesstutor.app.feature.account.AccountActions
 import com.chesstutor.app.feature.analysis.AnalysisScreen
 import com.chesstutor.app.navigation.AppRoutes
 import com.chesstutor.app.navigation.StartScreen
@@ -63,11 +62,11 @@ fun AppNavHost(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val settings = state.appSettings
-    CtTheme(theme = settings.appTheme, appearance = settings.appearance, reduceMotion = settings.reduceMotion) {
+    CtTheme(appearance = settings.appearance, reduceMotion = settings.reduceMotion) {
         when (StartScreen.of(state.profileLoaded)) {
             // A blank screen for the moment it takes to read the saved profile.
             StartScreen.LOADING -> Box(modifier.fillMaxSize().background(CtColors.Bg))
-            StartScreen.APP -> AppShell(viewModel, state, modifier)
+            StartScreen.APP -> CompositionLocalProvider(LocalSquareNames provides settings.squareNames) { AppShell(viewModel, state, modifier) }
         }
     }
 }
@@ -81,16 +80,6 @@ private fun AppShell(
     // Start-up time: from the process starting to the first frame with the profile read (plan Phase 6D).
     LaunchedEffect(Unit) { PerfLog.startup(SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()) }
     val navController = rememberNavController()
-    // In-app updates (D88, D90): release builds ask GitHub each time the app comes to the front and prompt once per version.
-    val appContext = LocalContext.current.applicationContext
-    val updates = remember(appContext) { AppContainer.provideUpdateCenter(appContext) }
-    LifecycleStartEffect(updates) {
-        updates.checkIfDue()
-        onStopOrDispose { }
-    }
-    if (!needsWelcome(state.assessmentState)) {
-        UpdatePrompt(updates, onWhatsNew = { navController.navigate(AppRoutes.WHATS_NEW) { launchSingleTop = true } })
-    }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val reduceMotion = state.appSettings.reduceMotion
@@ -98,20 +87,8 @@ private fun AppShell(
         val now = Instant.now()
         state.reviews.count { ReviewScheduler.isDue(it, now) }
     }
-    // Linking Chess.com or Lichess, shared by the Account tab and the Settings page.
-    val linkActions = remember(viewModel) {
-        AccountActions(
-            onLink = { platform, username -> viewModel.linkRatingAccount(platform, username) },
-            onImportMore = { viewModel.refreshLinkedRating() },
-            onCancelImport = viewModel::cancelAccountImport,
-            onUnlink = viewModel::unlinkRatingAccount,
-            onImportDepth = viewModel::setImportDepth,
-            onDismissLinkStatus = viewModel::clearLinkingStatus,
-        )
-    }
-
     val appOwner = checkNotNull(LocalViewModelStoreOwner.current) { "The shell needs the activity's view models." }
-    val shell = Shell(navController, viewModel, state, dueReviews, linkActions, appOwner)
+    val shell = Shell(navController, viewModel, state, dueReviews, appOwner)
     // Every tab starts loading at launch, in the background, so switching to one is instant.
     shell.homeViewModel()
     shell.learnViewModel()
@@ -168,6 +145,14 @@ private fun AppShell(
                         type = NavType.IntType
                         defaultValue = 0
                     },
+                    navArgument(AppRoutes.ANALYSIS_PLAYER_ARG) {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                    navArgument(AppRoutes.ANALYSIS_AT_ARG) {
+                        type = NavType.IntType
+                        defaultValue = 0
+                    },
                 )
             ) { entry ->
                 val context = LocalContext.current
@@ -182,11 +167,10 @@ private fun AppShell(
                     engine = engine,
                     onFeedback = viewModel::playBoardFeedback,
                     onBack = { navController.popBackStack() },
-                    engineSide = when (entry.arguments?.getString(AppRoutes.ANALYSIS_ENGINE_ARG)) {
-                        "white" -> PieceColor.WHITE
-                        "black" -> PieceColor.BLACK
-                        else -> null
-                    },
+                    engineSide = sideNamed(entry.arguments?.getString(AppRoutes.ANALYSIS_ENGINE_ARG)),
+                    player = sideNamed(entry.arguments?.getString(AppRoutes.ANALYSIS_PLAYER_ARG)),
+                    onDetailed = viewModel::setDetailedReasons,
+                    openAt = entry.arguments?.getInt(AppRoutes.ANALYSIS_AT_ARG) ?: 0,
                     engineElo = entry.arguments?.getInt(AppRoutes.ANALYSIS_ELO_ARG)?.takeIf { it > 0 },
                 )
             }
@@ -194,13 +178,14 @@ private fun AppShell(
     }
 }
 
+private fun sideNamed(name: String?): PieceColor? = PieceColor.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+
 /** What every tab's routes need from the shell. */
 internal class Shell(
     val navController: NavHostController,
     val viewModel: AppViewModel,
     val state: AppUiState,
     val dueReviews: Int,
-    val linkActions: AccountActions,
     /** The activity: every tab's view model lives here, so all of them load from launch. */
     val appOwner: ViewModelStoreOwner,
 )

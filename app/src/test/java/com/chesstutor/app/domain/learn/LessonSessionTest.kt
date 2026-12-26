@@ -109,26 +109,25 @@ class LessonSessionTest {
     }
 
     @Test
-    fun xpComesOnceAndThePerfectBonusOnce() {
+    fun aLessonIsFinishedOnceAndStaysPerfect() {
         val perfect = LessonResult("l", listOf(ChallengeResult(2, true), ChallengeResult(3, true)), 0, 0, playedAllChallenges = true)
         val flawed = perfect.copy(challenges = listOf(ChallengeResult(2, true), ChallengeResult(3, false)))
 
-        val first = LessonXp.complete(lesson, previous = null, result = flawed, now = 10)
-        assertEquals(Lesson.DEFAULT_XP, first.xp)
+        val first = LessonCompletions.complete(lesson, previous = null, result = flawed, now = 10)
         assertTrue(first.firstTime)
         assertEquals(1, first.progress.bestCleanChallenges)
         assertEquals(10L, first.progress.completedAt)
 
-        val again = LessonXp.complete(lesson, first.progress, flawed, now = 20)
-        assertEquals(0, again.xp)
+        val again = LessonCompletions.complete(lesson, first.progress, flawed, now = 20)
+        assertFalse(again.firstTime)
         assertEquals(2, again.progress.plays)
 
-        val clean = LessonXp.complete(lesson, again.progress, perfect, now = 30)
-        assertEquals(LessonXp.PERFECT_BONUS, clean.xp)
+        val clean = LessonCompletions.complete(lesson, again.progress, perfect, now = 30)
         assertTrue(clean.newlyPerfect)
         assertEquals(10L, clean.progress.completedAt)
-        assertEquals(Lesson.DEFAULT_XP + LessonXp.PERFECT_BONUS, clean.progress.xpEarned)
 
-        assertEquals(0, LessonXp.complete(lesson, clean.progress, perfect, now = 40).xp)
+        val after = LessonCompletions.complete(lesson, clean.progress, flawed, now = 40)
+        assertFalse(after.newlyPerfect)
+        assertTrue(after.progress.perfect)
     }
 }

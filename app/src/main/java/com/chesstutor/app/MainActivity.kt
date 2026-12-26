@@ -10,13 +10,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chesstutor.app.data.diagnostics.CrashLog
-import com.chesstutor.app.data.network.WorkImportRunner
 import com.chesstutor.app.di.AppContainer
 import com.chesstutor.app.ui.navigation.AppNavHost
 import com.chesstutor.app.viewmodel.AppViewModel
 import com.chesstutor.app.viewmodel.AppViewModelFactory
 
 class MainActivity : ComponentActivity() {
+
+  // Engine searches wait while the app is out of sight, to save battery.
+  override fun onStart() {
+    super.onStart()
+    AppContainer.provideChessEngineManager(this).foreground.setVisible(true)
+  }
+
+  override fun onStop() {
+    AppContainer.provideChessEngineManager(this).foreground.setVisible(false)
+    super.onStop()
+  }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     CrashLog.install(applicationContext, BuildConfig.VERSION_NAME)
@@ -33,13 +43,9 @@ class MainActivity : ComponentActivity() {
         AppViewModelFactory(
           reviewRepository = AppContainer.provideReviewRepository(context),
           engineManager = AppContainer.provideChessEngineManager(context),
-          ratingRepository = AppContainer.provideRatingRepository(context),
           learningRepository = AppContainer.provideLearningRepository(context),
-          gameRepository = AppContainer.provideGameRepository(context),
           soundManager = AppContainer.provideSoundManager(context),
           settingsStore = AppContainer.provideSettingsStore(context),
-          // Long imports run in WorkManager, so they carry on when the app leaves the screen.
-          importer = { scope -> WorkImportRunner(context, scope) },
         )
       }
       val appViewModel: AppViewModel = viewModel(factory = factory)

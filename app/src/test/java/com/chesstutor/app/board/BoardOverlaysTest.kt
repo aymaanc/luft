@@ -13,11 +13,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.chesstutor.app.core.Move
 import com.chesstutor.app.core.Position
 import com.chesstutor.app.core.Square
-import com.chesstutor.app.design.CtCoachStrip
 import com.chesstutor.app.design.CtScreenBackground
 import com.chesstutor.app.design.CtSpacing
 import com.chesstutor.app.design.CtTheme
-import com.chesstutor.app.domain.Mascot
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -97,7 +95,6 @@ class BoardOverlaysTest {
             CtTheme {
                 CtScreenBackground {
                     Column(Modifier.padding(CtSpacing.gutter), verticalArrangement = Arrangement.spacedBy(CtSpacing.sm)) {
-                        CtCoachStrip(Mascot.PIP, "Follow the arrow: it shows the idea.", label = "You play White", modifier = Modifier.fillMaxWidth())
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             BoardClock(millis = 181_000, running = false)
                             BoardClock(millis = 12_400, running = true)

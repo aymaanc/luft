@@ -18,7 +18,7 @@ enum class StartScreen {
 enum class StartingLevel(val label: String, val detail: String, val rating: Int) {
     NEW("I'm new to chess", "Start with the basics in Learn", 400),
     RULES("I know the rules", "Play bots and puzzles at an easy level", 800),
-    PLAYER("I play online", "Link Chess.com or Lichess for your real rating", 1200),
+    PLAYER("I play online", "Start against club-level bots", 1200),
 }
 
 /** True while a new player has not answered Home's welcome card. */

@@ -3,9 +3,6 @@ name: Android CI
 on:
   workflow_dispatch:
   push:
-    # A version tag (v1.0.0) also builds the signed release and publishes it (RELEASING.md).
-    tags:
-      - 'v*'
     branches:
       - main
       - refactor/foundation
@@ -86,14 +83,14 @@ jobs:
           if-no-files-found: ignore
 
       - name: Run Android lint
-        run: ./gradlew lintDebug --no-configuration-cache -Dhttps.protocols=TLSv1.2
+        run: ./gradlew lintFullDebug lintLiteDebug --no-configuration-cache -Dhttps.protocols=TLSv1.2
 
       - name: Upload lint report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: lint-report
-          path: app/build/reports/lint-results-debug.*
+          path: app/build/reports/lint-results-*Debug.*
           if-no-files-found: ignore
 
       # Stockfish 19 with its network embedded, 16 KB aligned (plan section 4.5). Built from
@@ -103,8 +100,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            app/src/main/jniLibs/arm64-v8a/libstockfish.so
-            app/src/main/jniLibs/x86_64/libstockfish.so
+            app/src/full/jniLibs/arm64-v8a/libstockfish.so
+            app/src/full/jniLibs/x86_64/libstockfish.so
             stockfish-build
           key: stockfish-${{ hashFiles('tools/build_stockfish_android.sh') }}-ndk27.2.12479018
 
@@ -119,25 +116,25 @@ jobs:
 
       - name: Build Stockfish for Android
         if: steps.stockfish-cache.outputs.cache-hit != 'true'
-        run: bash tools/build_stockfish_android.sh app/src/main/jniLibs stockfish-build/STOCKFISH_BUILD.txt
+        run: bash tools/build_stockfish_android.sh app/src/full/jniLibs stockfish-build/STOCKFISH_BUILD.txt
 
       - name: Check Stockfish binaries
         run: |
           cat stockfish-build/STOCKFISH_BUILD.txt
-          ls -la app/src/main/jniLibs/*/libstockfish.so
+          ls -la app/src/full/jniLibs/*/libstockfish.so
 
       - name: Upload Stockfish binaries
         uses: actions/upload-artifact@v4
         with:
           name: stockfish-android
           path: |
-            app/src/main/jniLibs/*/libstockfish.so
+            app/src/full/jniLibs/*/libstockfish.so
             stockfish-build/STOCKFISH_BUILD.txt
           if-no-files-found: error
 
       # Test APKs are arm64 only (every modern phone), so they carry one copy of the engine.
       - name: Assemble debug APK
-        run: ./gradlew assembleDebug -PctAbis=arm64-v8a --no-configuration-cache -Dhttps.protocols=TLSv1.2
+        run: ./gradlew assembleFullDebug -PctAbis=arm64-v8a --no-configuration-cache -Dhttps.protocols=TLSv1.2
 
       - name: Assemble release APK
         # R8 is on for release. A version tag signs with the release key (repository secrets,
@@ -161,61 +158,26 @@ jobs:
           else
             export KEYSTORE_PATH="$HOME/.android/debug.keystore" STORE_PASSWORD=android KEY_ALIAS=androiddebugkey KEY_PASSWORD=android
           fi
-          ./gradlew assembleRelease -PctAbis=arm64-v8a --no-configuration-cache -Dhttps.protocols=TLSv1.2
+          ./gradlew assembleFullRelease -PctAbis=arm64-v8a --no-configuration-cache -Dhttps.protocols=TLSv1.2
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: chess-tutor-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: luft-debug-apk
+          path: app/build/outputs/apk/full/debug/*.apk
           if-no-files-found: error
 
       - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:
-          name: chess-tutor-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          name: luft-release-apk
+          path: app/build/outputs/apk/full/release/*.apk
           if-no-files-found: warn
 
       - name: Upload R8 mapping file
         uses: actions/upload-artifact@v4
         with:
-          name: chess-tutor-r8-mapping
-          path: app/build/outputs/mapping/release/mapping.txt
+          name: luft-r8-mapping
+          path: app/build/outputs/mapping/fullRelease/mapping.txt
           if-no-files-found: warn
 
-  release:
-    # Only for version tags: publish the APK the build signed with the release key.
-    needs: test-and-build
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Download the release APK
-        uses: actions/download-artifact@v4
-        with:
-          name: chess-tutor-release-apk
-          path: apk
-
-      - name: Publish the release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          apk="chess-tutor-$version.apk"
-          mv apk/*.apk "$apk"
-          sha256sum "$apk" > "$apk.sha256"
-          # The notes are this version's section of CHANGELOG.md.
-          awk -v heading="## [$version]" 'index($0, heading) == 1 { found = 1; next } found && /^## \[/ { exit } found' CHANGELOG.md > notes.md
-          if [ ! -s notes.md ]; then
-            echo "::error title=No release notes::Add a '## [$version]' section to CHANGELOG.md."
-            exit 1
-          fi
-          printf '\nSHA-256: `%s`\n' "$(cut -d' ' -f1 "$apk.sha256")" >> notes.md
-          gh release create "$GITHUB_REF_NAME" "$apk" "$apk.sha256" --title "Chess Tutor $version" --notes-file notes.md

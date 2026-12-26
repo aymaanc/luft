@@ -1,11 +1,18 @@
-Chess Tutor — Open Source Notices
+Luft — Open Source Notices
+
+Luft is a modified version of Chess Tutor (https://github.com/Bennykent21/Chess-tutor-app),
+GPL-3.0, changed from December 2026 on. The base is commit 4cb7724.
 
 1. Stockfish Chess Engine
    License: GNU General Public License v3.0 (GPL-3.0)
    Upstream Repository: https://github.com/official-stockfish/Stockfish
-   Bundled Native Binary Version: Stockfish 19 (tag sf_19, commit edb0d9db6731067ec50ce619ff372b463bc4dd5d),
-   built from that unmodified source by tools/build_stockfish_android.sh for arm64-v8a and x86_64,
-   with its neural network (nn-1a298aa575a0.nnue) embedded.
+   Full build: Stockfish 19 (tag sf_19, commit edb0d9db6731067ec50ce619ff372b463bc4dd5d), built by
+   tools/build_stockfish_android.sh with its neural network (nn-1a298aa575a0.nnue) embedded. The
+   script replaces one file, src/universal/nnue_embed.cpp, so the network is copied in by the
+   assembler; the engine's code is unmodified.
+   Lite build: Stockfish 11 (tag sf_11, commit c3483fa9a7d7c0ffa9fcc32b467ca844cfb63790), unmodified,
+   built by tools/build_stockfish_lite_android.sh. The Full build carries it too, to name what a
+   move changes on the board.
    Communication: Independent subprocess via standard UCI (Universal Chess Interface) pipes.
 
 3. Fonts

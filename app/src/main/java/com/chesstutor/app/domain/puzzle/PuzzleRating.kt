@@ -8,6 +8,11 @@ object PuzzleRating {
     const val MIN = 400
     const val MAX = 3000
 
+    /** The first puzzles move the rating twice as far, so it soon matches the player. */
+    fun stepFor(attempts: Int): Int = if (attempts < SETTLING_PUZZLES) 64 else 32
+
+    private const val SETTLING_PUZZLES = 20
+
     fun expectedScore(userRating: Int, puzzleRating: Int): Double =
         1.0 / (1.0 + 10.0.pow((puzzleRating - userRating) / 400.0))
 

@@ -126,7 +126,7 @@ class LessonPlayerScreenTest {
     }
 
     @Test
-    fun quizShowsChallengeNumbersAndDoneShowsXp() {
+    fun quizShowsChallengeNumbersThenTheDonePage() {
         val lesson = course.lessons[1]
         val player = LessonPlayer(course, lesson, InMemoryLessonProgressRepository(), scope, startStep = 3)
         var related = false
@@ -147,7 +147,7 @@ class LessonPlayerScreenTest {
         compose.onNodeWithText("Finish").performClick()
         step()
         compose.onNodeWithText("Lesson complete").assertExists()
-        compose.onNodeWithText("+20 XP").assertExists()
+        compose.onNodeWithText("XP", substring = true).assertDoesNotExist()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/lesson_done.png")
         compose.onNodeWithText("Practise in Opening Battle").assertDoesNotExist()
         compose.onNodeWithText("Related puzzles").performScrollTo().performClick()

@@ -1,5 +1,6 @@
 package com.chesstutor.app.ui.navigation
 
+import com.chesstutor.app.domain.bot.AnyStrength
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -9,13 +10,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
-import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.navigation
 import androidx.navigation.navArgument
-import com.chesstutor.app.core.Position
-import com.chesstutor.app.core.Chess960
 import com.chesstutor.app.core.PieceColor
 import com.chesstutor.app.di.AppContainer
 import com.chesstutor.app.domain.bot.BotOpeningChoices
@@ -30,9 +28,6 @@ import com.chesstutor.app.feature.home.BotsScreen
 import com.chesstutor.app.feature.home.CustomGameScreen
 import com.chesstutor.app.feature.home.PlayMenuActions
 import com.chesstutor.app.feature.home.PlayMenuScreen
-import com.chesstutor.app.feature.friend.FriendMode
-import com.chesstutor.app.domain.bot.BotDraft
-import com.chesstutor.app.domain.bot.RosterBot
 import com.chesstutor.app.feature.home.ExploreSetupScreen
 import com.chesstutor.app.feature.home.HomeActions
 import com.chesstutor.app.feature.home.HomeLearning
@@ -44,7 +39,6 @@ import com.chesstutor.app.feature.home.PositionSetupScreen
 import com.chesstutor.app.feature.home.WatchSetupScreen
 import com.chesstutor.app.feature.play.PlayScreen
 import com.chesstutor.app.feature.play.SharedPrefsActiveGameStore
-import com.chesstutor.app.feature.update.WhatsNewScreen
 import com.chesstutor.app.navigation.AppRoutes
 import com.chesstutor.app.navigation.StartingLevel
 import com.chesstutor.app.navigation.TopTab
@@ -53,21 +47,19 @@ import java.time.LocalDate
 /** The Home tab: Home, the bots and their pages, the game setups and the game itself. */
 internal fun NavGraphBuilder.homeGraph(shell: Shell) = with(shell) {
     navigation(startDestination = TopTab.HOME.startRoute, route = TopTab.HOME.graphRoute) {
-        friendPages(shell)
         composable(TopTab.HOME.startRoute) { entry ->
             val homeModel = homeViewModel()
             // The newest games get reviewed while Home is open, so it can show their graphs (D93).
             val account = accountViewModel()
             LaunchedEffect(state.appSettings.autoReview) { if (state.appSettings.autoReview) account.reviewRecentInBackground() else account.pauseBackground() }
             val home by homeModel.home.collectAsStateWithLifecycle()
+            val puzzles = puzzlesViewModel()
+            LaunchedEffect(state.appSettings.lockMatchLevel) { homeModel.setMatchLocked(state.appSettings.lockMatchLevel) }
             LaunchedEffect(state.effectiveUserRating) { homeModel.setPlayerRating(state.effectiveUserRating) }
             LaunchedEffect(dueReviews) { homeModel.setDueMistakes(dueReviews) }
-            val updates = AppContainer.provideUpdateCenter(LocalContext.current.applicationContext)
-            val update by updates.state.collectAsStateWithLifecycle()
             HomeScreen(
                 state = state,
                 home = home,
-                update = update,
                 actions = HomeActions(
                     onQuickMatch = {
                         homeModel.quickMatch()
@@ -83,7 +75,6 @@ internal fun NavGraphBuilder.homeGraph(shell: Shell) = with(shell) {
                     onWatch = { navController.navigate(AppRoutes.WATCH) { launchSingleTop = true } },
                     onExplore = { navController.navigate(AppRoutes.EXPLORE) { launchSingleTop = true } },
                     onOpenBots = { navController.navigate(AppRoutes.PLAY_MENU) { launchSingleTop = true } },
-                    onWhatsNew = { navController.navigate(AppRoutes.WHATS_NEW) { launchSingleTop = true } },
                     onOpenGame = { id ->
                         navController.navigateToTab(TopTab.ACCOUNT)
                         navController.navigate(AppRoutes.game(id)) { launchSingleTop = true }
@@ -113,25 +104,10 @@ internal fun NavGraphBuilder.homeGraph(shell: Shell) = with(shell) {
                     onName = viewModel::setPlayerName,
                     onStartingLevel = { level ->
                         viewModel.chooseStartingLevel(level.rating)
-                        when (level) {
-                            StartingLevel.NEW -> navController.navigateToTab(TopTab.LEARN)
-                            StartingLevel.PLAYER -> navController.navigateToTab(TopTab.ACCOUNT)
-                            StartingLevel.RULES -> Unit
-                        }
+                        puzzles.startAt(level.rating)
+                        if (level == StartingLevel.NEW) navController.navigateToTab(TopTab.LEARN)
                     }
                 )
-            )
-        }
-        composable(AppRoutes.WHATS_NEW) {
-            val context = LocalContext.current
-            val updates = AppContainer.provideUpdateCenter(context.applicationContext)
-            val update by updates.state.collectAsStateWithLifecycle()
-            LaunchedEffect(updates) { updates.seen() }
-            WhatsNewScreen(
-                state = update,
-                onUpdate = { updates.update(context) },
-                onAllow = { updates.openInstallPermission(context) },
-                onBack = { navController.popBackStack() },
             )
         }
         composable(
@@ -164,9 +140,8 @@ internal fun NavGraphBuilder.homeGraph(shell: Shell) = with(shell) {
                             navController.popBackStack()
                         }
                     } else null,
-                    theme = state.appSettings.boardTheme,
-                    onPlay = { side, rules, chess960 ->
-                        homeModel.start(bot, side, rules, startFen = chess960?.let(Chess960::startFen) ?: Position.STARTING_FEN)
+                    onPlay = { side, rules ->
+                        homeModel.start(bot, side, rules)
                         navController.navigate(AppRoutes.PLAY) {
                             popUpTo(AppRoutes.BOT_PATTERN) { inclusive = true }
                             launchSingleTop = true
@@ -241,7 +216,6 @@ internal fun NavGraphBuilder.homeGraph(shell: Shell) = with(shell) {
             )
         }
         composable(AppRoutes.PLAY_MENU) {
-            val friendModel = friendViewModel()
             fun go(route: String) = navController.navigate(route) { launchSingleTop = true }
             PlayMenuScreen(
                 actions = PlayMenuActions(
@@ -249,37 +223,24 @@ internal fun NavGraphBuilder.homeGraph(shell: Shell) = with(shell) {
                     onCustomGame = { go(AppRoutes.CUSTOM_GAME) },
                     onOpeningBattle = { go(AppRoutes.BATTLE) },
                     onFromPosition = { go(AppRoutes.POSITION) },
-                    onChess960 = { go(AppRoutes.CHESS960) },
-                    onThisPhone = {
-                        friendModel.update { it.copy(mode = FriendMode.THIS_PHONE) }
-                        go(AppRoutes.FRIEND)
-                    },
-                    onNearby = {
-                        friendModel.update { it.copy(mode = FriendMode.NEARBY) }
-                        go(AppRoutes.FRIEND)
-                    },
                     onWatch = { go(AppRoutes.WATCH) },
                     onExplore = { go(AppRoutes.EXPLORE) },
                 ),
                 onBack = { navController.popBackStack() },
             )
         }
-        for (route in listOf(AppRoutes.CUSTOM_GAME, AppRoutes.CHESS960)) {
-            composable(route) {
-                val homeModel = homeViewModel()
-                CustomGameScreen(
-                    theme = state.appSettings.boardTheme,
-                    startIn960 = route == AppRoutes.CHESS960,
-                    onStart = { rating, side, rules, chess960 ->
-                        homeModel.start(customComputer(rating), side, rules, startFen = chess960?.let(Chess960::startFen) ?: Position.STARTING_FEN)
-                        navController.navigate(AppRoutes.PLAY) {
-                            popUpTo(route) { inclusive = true }
-                            launchSingleTop = true
-                        }
-                    },
-                    onBack = { navController.popBackStack() },
-                )
-            }
+        composable(AppRoutes.CUSTOM_GAME) {
+            val homeModel = homeViewModel()
+            CustomGameScreen(
+                onStart = { rating, side, rules ->
+                    homeModel.start(AnyStrength.computer(rating), side, rules)
+                    navController.navigate(AppRoutes.PLAY) {
+                        popUpTo(AppRoutes.CUSTOM_GAME) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                },
+                onBack = { navController.popBackStack() },
+            )
         }
         composable(AppRoutes.WATCH) { entry ->
             val homeModel = homeViewModel()
@@ -377,21 +338,26 @@ internal fun NavGraphBuilder.homeGraph(shell: Shell) = with(shell) {
                 navController.popBackStack()
             }
             BackHandler { leave() }
-            LaunchedEffect(state.appSettings.chatLevel) { homeModel.setChatLevel(state.appSettings.chatLevel) }
             PlayScreen(
-                onChatLevel = viewModel::setChatLevel,
                 game = current,
                 settings = state.appSettings,
                 onFeedback = viewModel::playBoardFeedback,
                 onRematch = homeModel::rematch,
-                onAnalyse = { fen, moves -> navController.navigate(AppRoutes.analysis(fen, moves)) },
+                onAnalyse = { fen, moves, ply -> navController.navigate(AppRoutes.analysis(fen, moves, player = current.setup.playerColor.takeIf { current.setup.watch == null }, at = ply)) },
                 onReview = { gameId ->
                     // Leave the finished game first, so Home is not left showing it.
                     leave()
                     navController.navigateToTab(TopTab.ACCOUNT)
                     navController.navigate(AppRoutes.review(gameId, analyse = true, fromPlay = true)) { launchSingleTop = true }
                 },
-                onBack = { leave() }
+                onBack = { leave() },
+                onLiveGrades = viewModel::setLiveGrades,
+                onLiveReasons = viewModel::setLiveReasons,
+                onBlunderGuard = viewModel::setBlunderGuard,
+                nextLevel = homeModel.matchLevel.collectAsStateWithLifecycle().value.takeIf { AnyStrength.isMatch(current.setup.bot.id) },
+                onOpeningGuide = viewModel::setOpeningGuide,
+                openingTree = homeModel.openingTree.collectAsStateWithLifecycle().value,
+                onLoadOpenings = homeModel::loadOpenings,
             )
         }
     }
@@ -423,7 +389,3 @@ internal fun Shell.homeViewModel(): HomeViewModel {
         ),
     )
 }
-
-/** The computer at [rating] for a custom game (D92): Bolt's face, not saved as a bot of the player's. */
-private fun customComputer(rating: Int): RosterBot =
-    BotDraft(name = "Computer", face = "bolt", rating = rating).toCustomBot("custom_computer", System.currentTimeMillis()).asRosterBot()

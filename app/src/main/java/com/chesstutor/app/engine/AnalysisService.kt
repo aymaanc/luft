@@ -28,6 +28,7 @@ class AnalysisService(
         movetimeMs: Int? = null,
         multiPv: Int = 1,
         strengthElo: Int? = null,
+        onProgress: ((List<EngineLine>) -> Unit)? = null,
     ): PositionAnalysis? {
         val requestId = requestCounter.incrementAndGet()
         val previousActiveRequest = activeRequestId
@@ -49,6 +50,7 @@ class AnalysisService(
             movetimeMs = movetimeMs,
             multiPv = multiPv,
             strengthElo = strengthElo,
+            onProgress = onProgress,
         )
 
         return try {

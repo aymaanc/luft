@@ -20,7 +20,7 @@ class LessonFormatException(message: String) : IllegalArgumentException(message)
  * { "id", "category", "title", "intro", "level", "order",
  *   "puzzleThemes": [..], "battleLine": "Italian Game", "side": "white",
  *   "opening": "italian", "variation": "e2e4 e7e5 g1f3 b8c6 f1c4 f8c5" (several: comma between),
- *   "lessons": [ { "id", "title", "summary", "xp", "orientation": "black",
+ *   "lessons": [ { "id", "title", "summary", "orientation": "black",
  *     "steps": [
  *       { "type": "watch", "title", "text", "video" },
  *       { "type": "explain", "text", "fen", "move": "e2e4", "arrows": ["f1c4", "f3g5:bad"], "highlights": ["f7"] },
@@ -107,14 +107,11 @@ object LessonParser {
             val orientation = obj.optString("orientation", at)?.let { color(it, "$at orientation") }
                 ?: firstPlay?.let { Position.fromFen(it.fen).sideToMove }
                 ?: PieceColor.WHITE
-            val xp = obj.optInt("xp", at) ?: Lesson.DEFAULT_XP
-            if (xp !in 0..200) fail(at, "xp must be 0 to 200")
             return Lesson(
                 id = id,
                 title = obj.string("title", at),
                 summary = obj.optString("summary", at).orEmpty(),
                 steps = steps,
-                xp = xp,
                 orientation = orientation,
             )
         }

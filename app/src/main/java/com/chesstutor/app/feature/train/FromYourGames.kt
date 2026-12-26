@@ -1,5 +1,10 @@
 package com.chesstutor.app.feature.train
 
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.heightIn
+import com.chesstutor.app.domain.train.WeaknessReport
+import com.chesstutor.app.domain.train.Weakness
+import com.chesstutor.app.design.ctPressable
 import kotlin.math.roundToInt
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -58,6 +63,8 @@ data class FindingsReport(
     val findings: List<GameFinding> = emptyList(),
     /** The learner's taught openings, with results and how well they keep to the line (D103). */
     val openings: List<OpeningRecord> = emptyList(),
+    /** What costs the player most across the reviewed games. */
+    val weaknesses: WeaknessReport = WeaknessReport(),
     /** What the reviewed games of each clock say, for Stats (D104). */
     val insights: Map<com.chesstutor.app.domain.account.TimeClass, List<com.chesstutor.app.domain.account.ReviewedGame>> = emptyMap(),
 ) {
@@ -105,6 +112,9 @@ fun FromYourGamesScreen(
     modifier: Modifier = Modifier,
     /** Plays a repeated mistake's position against Stockfish; null hides those buttons. */
     onTrainPosition: ((fen: String) -> Unit)? = null,
+    /** Starts puzzles for a weakness; opens the game an example came from. */
+    onPractise: (Weakness) -> Unit = {},
+    onOpenGame: (gameId: String) -> Unit = {},
 ) {
     val report = state.report
     val slips = report.findings.filterIsInstance<GameFinding.LineSlip>()
@@ -118,19 +128,20 @@ fun FromYourGamesScreen(
                 subtitle = if (state.loading) null else "${report.games} game${if (report.games == 1) "" else "s"}" + if (report.reviewed > 0) " · ${report.reviewed} reviewed" else "",
             )
             Column(Modifier.padding(horizontal = CtSpacing.gutter), verticalArrangement = Arrangement.spacedBy(CtSpacing.md)) {
-                if (!state.loading && report.findings.isEmpty() && report.openings.isEmpty()) {
+                if (!state.loading && report.findings.isEmpty() && report.openings.isEmpty() && report.reviewed == 0) {
                     Text(
-                        if (report.games == 0) "Import your games in Account, or play a few here." else "Nothing comes back yet. A slip shows here once it repeats.",
+                        if (report.games == 0) "Play a few games and review them." else "Nothing comes back yet. A slip shows here once it repeats.",
                         style = CtType.Body.copy(color = CtColors.Text2),
                     )
                 }
+                if (report.reviewed > 0) WorkOnThese(report.weaknesses, theme, onPractise, onOpenGame)
                 val numbers = listOfNotNull(
                     report.onLineShare?.let { "${(it * 100).roundToInt()}%" to "opening moves on line" },
                     endings.takeIf { it.isNotEmpty() }?.let { "${it.sumOf { e -> e.won }}/${it.sumOf { e -> e.reached }}" to "endings won a pawn up" },
                     mistakes.takeIf { it.isNotEmpty() }?.let { "${it.size}" to if (it.size == 1) "repeated mistake" else "repeated mistakes" },
                 )
                 if (numbers.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(CtSpacing.sm)) {
+                    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(CtSpacing.sm)) {
                         // Three slots of one size, whatever shows in them.
                         numbers.forEach { (value, label) -> NumberBox(value, label, Modifier.weight(1f)) }
                         repeat(3 - numbers.size) { Spacer(Modifier.weight(1f)) }
@@ -157,13 +168,58 @@ fun FromYourGamesScreen(
 }
 
 private const val MAX_SLIPS = 3
+private const val MAX_EXAMPLES = 3
+
+/** The weakness coach: up to three things to work on, or how many more reviews it needs. */
+@Composable
+private fun WorkOnThese(report: WeaknessReport, theme: BoardTheme, onPractise: (Weakness) -> Unit, onOpenGame: (String) -> Unit) {
+    CtGroupLabel("Work on these")
+    val needed = report.gamesNeeded
+    if (needed > 0 || report.weaknesses.isEmpty()) {
+        Text(
+            if (needed > 0) "Review $needed more game${if (needed == 1) "" else "s"} to see what costs you most. A few games are not enough to tell a habit from bad luck."
+            else "No mistake keeps coming back in your last ${report.reviewed} reviewed games.",
+            style = CtType.Body.copy(color = CtColors.Text2),
+        )
+    }
+    report.weaknesses.forEach { weakness -> WeaknessCard(weakness, theme, { onPractise(weakness) }, onOpenGame) }
+}
+
+@Composable
+private fun WeaknessCard(weakness: Weakness, theme: BoardTheme, onPractise: () -> Unit, onOpenGame: (String) -> Unit) {
+    CtCard(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(CtSpacing.sm)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CtSpacing.sm)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(weakness.cause.label, style = CtType.TitleSmall)
+                    Text(
+                        "${weakness.times} times in ${weakness.games} games" + weakness.trend?.let { " · ${it.label.lowercase()}" }.orEmpty(),
+                        style = CtType.Caption.copy(color = CtColors.Text2),
+                    )
+                }
+                CtChip(text = "Practise", onClick = onPractise)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(CtSpacing.md)) {
+                weakness.examples.take(MAX_EXAMPLES).forEach { example ->
+                    Column(
+                        Modifier.clip(CtShapes.Chip).ctPressable(onClickLabel = "Open the game against ${example.opponent}") { onOpenGame(example.gameId) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        BoardThumbnail(example.fen, theme, flipped = example.fen.split(' ').getOrNull(1) == "b", size = 84.dp)
+                        Text(example.played, style = CtType.Caption, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
 
 /** One number and what it counts. */
 @Composable
 private fun NumberBox(value: String, label: String, modifier: Modifier) {
-    Column(modifier.height(96.dp).clip(CtShapes.CardSmall).background(CtColors.Raised).padding(CtSpacing.sm), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(modifier.heightIn(min = 96.dp).fillMaxHeight().clip(CtShapes.CardSmall).background(CtColors.Raised).padding(CtSpacing.sm), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(value, style = CtType.Headline)
-        Text(label, style = CtType.Caption.copy(color = CtColors.Text2), maxLines = 2)
+        Text(label, style = CtType.Caption.copy(color = CtColors.Text2), maxLines = 3)
     }
 }
 

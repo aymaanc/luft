@@ -31,16 +31,16 @@ class Chess960Test {
 
     @Test
     fun startPositionsAreNumberedAsScharnaglDid() {
-        assertEquals("RNBQKBNR", Chess960.backRank(518))
-        assertEquals("BBQNNRKR", Chess960.backRank(0))
-        assertEquals("RKRNNQBB", Chess960.backRank(959))
-        assertEquals("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w HAha - 0 1", Chess960.startFen(518))
-        assertEquals("all 960 are different", 960, (0 until 960).map(Chess960::backRank).toSet().size)
+        assertEquals("RNBQKBNR", Chess960Starts.backRank(518))
+        assertEquals("BBQNNRKR", Chess960Starts.backRank(0))
+        assertEquals("RKRNNQBB", Chess960Starts.backRank(959))
+        assertEquals("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w HAha - 0 1", Chess960Starts.startFen(518))
+        assertEquals("all 960 are different", 960, (0 until 960).map(Chess960Starts::backRank).toSet().size)
         // A knight in a corner has one square, and some starts can castle at once: python-chess
         // counts 18 to 21 moves, 18,882 in all, and 21 for position 3.
         val moves = (0 until 960).map { n ->
-            val position = Position.fromFen(Chess960.startFen(n))
-            assertEquals(Chess960.startFen(n), position.toFen())
+            val position = Position.fromFen(Chess960Starts.startFen(n))
+            assertEquals(Chess960Starts.startFen(n), position.toFen())
             LegalMoveGenerator.generateLegalMoves(position).size
         }
         assertEquals(18882, moves.sum())
@@ -91,6 +91,6 @@ class Chess960Test {
         assertEquals("KQkq", position.castlingRights.fenString)
         assertNull(LegalMoveGenerator.castleSquares(position, LegalMoveGenerator.generateLegalMoves(position).first { it.uci == "e1f1" }))
         assertFalse(Chess960.isChess960(position.toFen()))
-        assertTrue(Chess960.isChess960(Chess960.startFen(3)))
+        assertTrue(Chess960.isChess960(Chess960Starts.startFen(3)))
     }
 }

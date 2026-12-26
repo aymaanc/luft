@@ -6,8 +6,6 @@ import com.chesstutor.app.core.Move
 import com.chesstutor.app.core.PieceColor
 import com.chesstutor.app.core.Square
 import com.chesstutor.app.domain.puzzle.AttemptRecord
-import com.chesstutor.app.domain.puzzle.LevelRun
-import com.chesstutor.app.domain.puzzle.LevelRunResult
 import com.chesstutor.app.domain.puzzle.Puzzle
 import com.chesstutor.app.domain.puzzle.PuzzleGoal
 import com.chesstutor.app.domain.puzzle.PuzzleHint
@@ -25,13 +23,12 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * One run of puzzles: a level, a Rush, the daily puzzle and so on (plan section 6.3.2).
+ * One run of puzzles: Practise, a Rush, the daily puzzle and so on (plan section 6.3.2).
  * [nextPuzzle] gives puzzle number [index] (0-based), or null when the run is over.
  */
 data class PuzzleRunSpec(
     val mode: PuzzleMode,
     val title: String,
-    val level: Int? = null,
     val plannedCount: Int? = null,
     /** A countdown for the whole run (Rush). */
     val timeLimitMs: Long? = null,
@@ -40,6 +37,10 @@ data class PuzzleRunSpec(
     /** A wrong move fails the puzzle and the run moves on (Rush). */
     val oneTry: Boolean = false,
     val nextPuzzle: (index: Int, solvedSoFar: Int) -> Puzzle?,
+    /** The question for every puzzle of the run; null asks what each puzzle calls for. */
+    val prompt: String? = null,
+    /** The player's own positions: they have no rating, so they count for the run only. */
+    val isOwn: (Puzzle) -> Boolean = { false },
     /** Told the score (puzzles solved, out of how many) when the run ends, for practice sets. */
     val onFinished: (suspend (solved: Int, total: Int) -> Unit)? = null,
 )
@@ -51,9 +52,7 @@ data class ResultMark(val solved: Boolean, val clean: Boolean)
 
 data class PuzzlePlayerState(
     val title: String = "",
-    val mode: PuzzleMode = PuzzleMode.LEVEL,
-    /** The level being played, for level runs. */
-    val level: Int? = null,
+    val mode: PuzzleMode = PuzzleMode.PRACTISE,
     val phase: PlayerPhase = PlayerPhase.LOADING,
     val board: PuzzleBoardSession? = null,
     /** 0-based number of the current puzzle in the run. */
@@ -73,19 +72,17 @@ data class PuzzlePlayerState(
     val showingLine: Boolean = false,
     /** Plain-language pattern names, shown only after the puzzle (plan section 6.3.6). */
     val revealedThemes: List<String> = emptyList(),
+    /** Said only after the puzzle: it came from one of the player's own games. */
+    val fromOwnGame: Boolean = false,
     val rating: Int? = null,
     val ratingDelta: Int? = null,
-    val xpEarned: Int? = null,
-    /** Everything earned in this run, shown on the result screen at the end (not after each puzzle). */
-    val runXp: Int = 0,
+    /** How far the rating moved in this run. */
     val runRatingDelta: Int = 0,
     val results: List<ResultMark> = emptyList(),
     val lastWrongMove: Move? = null,
     /** Where [lastWrongMove] was tried (puzzles with several moves change position). */
     val lastWrongFen: String? = null,
     val reported: Boolean = false,
-    val levelResult: LevelRunResult? = null,
-    val levelPassed: Boolean? = null,
 ) {
     val solvedCount: Int get() = results.count { it.solved }
     val solvedWithoutReveal: Int get() = results.count { it.solved }
@@ -104,7 +101,7 @@ data class PlayerTiming(
 
 /**
  * Runs a [PuzzleRunSpec] on the new board: the set-up move, replies, hints, the solution,
- * the timer, recording every attempt (rating, XP) and, for a level, whether it was passed.
+ * the timer and recording every attempt with its rating.
  */
 class PuzzlePlayer(
     private val spec: PuzzleRunSpec,
@@ -114,7 +111,7 @@ class PuzzlePlayer(
     private val timing: PlayerTiming = PlayerTiming(),
 ) {
     private val mutableState = MutableStateFlow(
-        PuzzlePlayerState(title = spec.title, mode = spec.mode, level = spec.level, plannedCount = spec.plannedCount, remainingMs = spec.timeLimitMs, maxStrikes = spec.maxStrikes)
+        PuzzlePlayerState(title = spec.title, mode = spec.mode, plannedCount = spec.plannedCount, remainingMs = spec.timeLimitMs, maxStrikes = spec.maxStrikes)
     )
     val state: StateFlow<PuzzlePlayerState> = mutableState.asStateFlow()
 
@@ -151,7 +148,7 @@ class PuzzlePlayer(
                 phase = PlayerPhase.SETUP,
                 board = board,
                 index = index,
-                prompt = PuzzleGoal.prompt(board.puzzle),
+                prompt = spec.prompt ?: PuzzleGoal.prompt(board.puzzle),
                 solverColor = board.solverColor,
                 elapsedMs = 0,
                 hintSquare = null,
@@ -160,8 +157,8 @@ class PuzzlePlayer(
                 solvedWithAlternative = false,
                 showingLine = false,
                 revealedThemes = emptyList(),
+                fromOwnGame = false,
                 ratingDelta = null,
-                xpEarned = null,
                 lastWrongMove = null,
                 lastWrongFen = null,
                 reported = false,
@@ -265,22 +262,22 @@ class PuzzlePlayer(
         val outcome = board.outcome() ?: return
         val elapsed = clock() - puzzleStartedAt
         val strikes = mutableState.value.strikes + if (strike) 1 else 0
+        val own = spec.isOwn(board.puzzle)
         mutableState.update {
             it.copy(
                 elapsedMs = elapsed,
                 strikes = strikes,
+                fromOwnGame = own,
                 revealedThemes = board.puzzle.themes.filter(PuzzleThemes::isKnown).sortedBy(PuzzleThemes::order).map(PuzzleThemes::displayName),
                 results = it.results + ResultMark(solved = outcome.solved, clean = outcome.clean),
             )
         }
-        scope.launch {
-            val result = repository.recordAttempt(AttemptRecord(board.puzzle, outcome, spec.mode, spec.level, elapsed, clock()))
+        if (!own) scope.launch {
+            val result = repository.recordAttempt(AttemptRecord(board.puzzle, outcome, spec.mode, elapsed, clock()))
             mutableState.update {
                 it.copy(
                     rating = result.progress.rating,
                     ratingDelta = result.ratingDelta,
-                    xpEarned = result.xpEarned,
-                    runXp = it.runXp + result.xpEarned,
                     runRatingDelta = it.runRatingDelta + result.ratingDelta,
                 )
             }
@@ -332,13 +329,6 @@ class PuzzlePlayer(
         val s = mutableState.value
         mutableState.update { it.copy(phase = PlayerPhase.FINISHED) }
         spec.onFinished?.let { report -> scope.launch { report(s.solvedWithoutReveal, s.results.size) } }
-        val level = spec.level ?: return
-        if (spec.mode != PuzzleMode.LEVEL) return
-        val run = LevelRun(level, s.solvedWithoutReveal, s.results.size)
-        scope.launch {
-            val result = repository.recordLevelRun(run, clock())
-            mutableState.update { it.copy(levelResult = result, levelPassed = run.passed) }
-        }
     }
 
     private fun startTicker() {

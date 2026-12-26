@@ -64,10 +64,10 @@ class PuzzlePlayerScreenTest {
         compose.waitForIdle()
     }
 
-    private fun show(player: PuzzlePlayer, onPlayLevel: (Int) -> Unit = {}) {
+    private fun show(player: PuzzlePlayer) {
         compose.setContent {
             CtTheme(reduceMotion = true) {
-                PuzzlePlayerScreen(player, AppSettings(), onFeedback = {}, onAnalyse = { _, _ -> }, onPlayLevel = onPlayLevel, onBack = {})
+                PuzzlePlayerScreen(player, AppSettings(), onFeedback = {}, onAnalyse = { _, _ -> }, onBack = {})
             }
         }
     }
@@ -75,13 +75,13 @@ class PuzzlePlayerScreenTest {
     @Test
     fun solvingAPuzzleShowsTheGoalThenTheResult() {
         val player = PuzzlePlayer(
-            PuzzleRunSpec(PuzzleMode.LEVEL, "Level 3", level = 3, plannedCount = 5, nextPuzzle = { i, _ -> fools("p$i") }),
+            PuzzleRunSpec(PuzzleMode.THEME, "Mates", plannedCount = 5, nextPuzzle = { i, _ -> fools("p$i") }),
             InMemoryPuzzleRepository(), scope, clock = { scheduler.currentTime },
         )
         player.start()
         show(player)
         step(700)
-        compose.onNodeWithText("Level 3").assertExists()
+        compose.onNodeWithText("Mates").assertExists()
         // Who moves and what to find are the coach's one line; the run is dots under the board (D95).
         compose.onNodeWithContentDescription("Puzzle 1 of 5", substring = true).assertExists()
         compose.mainClock.advanceTimeBy(MIN_READ_MS) // the coach's last line stays readable first (D97)
@@ -95,7 +95,7 @@ class PuzzlePlayerScreenTest {
         step(100)
         compose.mainClock.advanceTimeBy(MIN_READ_MS)
         compose.onNodeWithText("Correct! Well found.").assertExists()
-        // What a puzzle earns (XP, rating) and its themes wait for the run's result screen.
+        // How the rating moved and the themes wait for the run's result screen.
         compose.onNodeWithText("Mate in 1").assertDoesNotExist()
         compose.onNodeWithText("+", substring = true).assertDoesNotExist()
         compose.onNode(hasText("Next puzzle")).assertExists()
@@ -109,7 +109,7 @@ class PuzzlePlayerScreenTest {
     @Test
     fun backAndNextLookWithoutUndoing() {
         val player = PuzzlePlayer(
-            PuzzleRunSpec(PuzzleMode.LEVEL, "Level 3", level = 3, plannedCount = 5, nextPuzzle = { i, _ -> fools("p$i") }),
+            PuzzleRunSpec(PuzzleMode.THEME, "Mates", plannedCount = 5, nextPuzzle = { i, _ -> fools("p$i") }),
             InMemoryPuzzleRepository(), scope, clock = { scheduler.currentTime },
         )
         player.start()
@@ -132,14 +132,14 @@ class PuzzlePlayerScreenTest {
     @Test
     fun analyseSendsThePuzzleStartAndSolutionNotTheFinalPosition() {
         val player = PuzzlePlayer(
-            PuzzleRunSpec(PuzzleMode.LEVEL, "Level 1", level = 1, plannedCount = 5, nextPuzzle = { i, _ -> fools("a$i") }),
+            PuzzleRunSpec(PuzzleMode.THEME, "Mates", plannedCount = 5, nextPuzzle = { i, _ -> fools("a$i") }),
             InMemoryPuzzleRepository(), scope, clock = { scheduler.currentTime },
         )
         var analysed: Pair<String, List<String>>? = null
         player.start()
         compose.setContent {
             CtTheme(reduceMotion = true) {
-                PuzzlePlayerScreen(player, AppSettings(), onFeedback = {}, onAnalyse = { fen, line -> analysed = fen to line }, onPlayLevel = {}, onBack = {})
+                PuzzlePlayerScreen(player, AppSettings(), onFeedback = {}, onAnalyse = { fen, line -> analysed = fen to line }, onBack = {})
             }
         }
         step(700)
@@ -152,14 +152,13 @@ class PuzzlePlayerScreenTest {
     }
 
     @Test
-    fun aPassedLevelOffersTheNextOne() {
+    fun aFinishedRunShowsTheScoreAndTheRating() {
         val player = PuzzlePlayer(
-            PuzzleRunSpec(PuzzleMode.LEVEL, "Level 3", level = 3, plannedCount = 5, nextPuzzle = { i, _ -> fools("q$i") }),
+            PuzzleRunSpec(PuzzleMode.THEME, "Mates", plannedCount = 5, nextPuzzle = { i, _ -> fools("q$i") }),
             InMemoryPuzzleRepository(), scope, clock = { scheduler.currentTime },
         )
-        var nextLevel = -1
         player.start()
-        show(player) { nextLevel = it }
+        show(player)
         repeat(5) {
             step(700)
             player.state.value.board!!.onMove(Move.fromUci("d8h4"))
@@ -167,11 +166,27 @@ class PuzzlePlayerScreenTest {
             player.next()
         }
         step(100)
-        compose.onNodeWithText("Level 3 passed!").assertExists()
-        compose.onNodeWithText("XP earned", substring = true).assertExists()
+        compose.onNodeWithText("You solved 5 of 5.").assertExists()
+        compose.onNodeWithText("XP", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Rating, ", substring = true).assertExists()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/PuzzlePlayer_result.png")
-        compose.onNodeWithText("Next level").performClick()
-        assertEquals(4, nextLevel)
+    }
+
+    @Test
+    fun practiseShowsTheScoreAndTheRatingAsItMoves() {
+        val player = PuzzlePlayer(
+            PuzzleRunSpec(PuzzleMode.PRACTISE, "Practise", nextPuzzle = { i, _ -> fools("m$i") }),
+            InMemoryPuzzleRepository(), scope, clock = { scheduler.currentTime },
+        )
+        player.start()
+        show(player)
+        step(700)
+        compose.onNodeWithText("0 of 0 solved").assertExists()
+        player.state.value.board!!.onMove(Move.fromUci("d8h4"))
+        step(100)
+        compose.onNodeWithText("1 of 1 solved").assertExists()
+        compose.onNodeWithText("Rating 532, +32").assertExists()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/PuzzlePlayer_practise.png")
+        compose.onNodeWithText("Next puzzle").assertExists()
     }
 }

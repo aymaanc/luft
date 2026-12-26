@@ -3,23 +3,14 @@ package com.chesstutor.app.feature.account
 import com.chesstutor.app.feature.play.rememberTalk
 import com.chesstutor.app.feature.play.TalkLine
 import com.chesstutor.app.feature.play.Talk
-import com.chesstutor.app.design.CtMascotArt
 import android.content.ClipData
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -38,19 +29,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.chesstutor.app.board.BoardMarks
 import com.chesstutor.app.board.BoardView
-import com.chesstutor.app.board.PieceArt
 import com.chesstutor.app.board.moveListOf
 import com.chesstutor.app.core.LegalMoveGenerator
 import com.chesstutor.app.core.Move
-import com.chesstutor.app.core.Piece
 import com.chesstutor.app.core.PieceColor
-import com.chesstutor.app.core.PieceType
 import com.chesstutor.app.core.Position
 import com.chesstutor.app.data.settings.AppSettings
 import com.chesstutor.app.design.CtBoardScreen
@@ -130,10 +114,10 @@ fun GameDetailScreen(
                 onLearn = courseId?.let { id -> { actions.onOpenCourse(id) } },
             )
         },
-        // The coach says how it ended, as on every board screen.
+        // How it ended, in words.
         zone = {
             val said = gameEndLine(game, now)
-            Talk(avatar = { CtMascotArt(settings.mascot, height = 76.dp) }, lines = rememberTalk(listOf(TalkLine(said.hashCode(), said)), key = game.id))
+            Talk(lines = rememberTalk(listOf(TalkLine(said.hashCode(), said)), key = game.id))
         },
         under = {
             if (entries.isNotEmpty()) MoveStrip(entries, review = null, current = ply, onSelect = { ply = it })
@@ -146,6 +130,7 @@ fun GameDetailScreen(
                 showCoordinates = settings.showCoordinates,
                 showLegalDots = false,
                 marks = BoardMarks(lastMove = last?.let { it.from to it.to }, check = check),
+                squareNames = settings.squareNames,
             )
         },
         controls = {
@@ -157,7 +142,7 @@ fun GameDetailScreen(
             if (confirmDelete) {
                 CtConfirmDialog(
                     title = "Delete this game?",
-                    text = "A game from Chess.com or Lichess comes back on the next sync.",
+                    text = "This cannot be undone.",
                     confirmLabel = "Delete",
                     onConfirm = {
                         confirmDelete = false

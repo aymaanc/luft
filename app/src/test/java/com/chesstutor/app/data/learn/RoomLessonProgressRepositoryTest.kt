@@ -8,7 +8,6 @@ import com.chesstutor.app.domain.learn.ChallengeResult
 import com.chesstutor.app.domain.learn.Lesson
 import com.chesstutor.app.domain.learn.LessonResult
 import com.chesstutor.app.domain.learn.LessonStep
-import com.chesstutor.app.domain.learn.LessonXp
 import com.chesstutor.app.domain.learn.MoveGoal
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -38,7 +37,7 @@ class RoomLessonProgressRepositoryTest {
     fun tearDown() = db.close()
 
     @Test
-    fun stepsAreSavedThenCompletionRecordsXpOnce() = runBlocking {
+    fun stepsAreSavedThenCompletionIsRecorded() = runBlocking {
         repository.saveStep("mate-1", stepIndex = 1, stepCount = 2)
         val started = repository.get("mate-1")!!
         assertEquals(1, started.stepIndex)
@@ -47,9 +46,9 @@ class RoomLessonProgressRepositoryTest {
 
         val clean = LessonResult("mate-1", listOf(ChallengeResult(1, true)), mistakes = 0, hintsUsed = 0, playedAllChallenges = true)
         val first = repository.complete(lesson, clean)
-        assertEquals(Lesson.DEFAULT_XP + LessonXp.PERFECT_BONUS, first.xp)
+        assertTrue(first.firstTime)
         val again = repository.complete(lesson, clean)
-        assertEquals(0, again.xp)
+        assertFalse(again.firstTime)
 
         val saved = repository.observe().first().getValue("mate-1")
         assertTrue(saved.completed)
@@ -57,7 +56,6 @@ class RoomLessonProgressRepositoryTest {
         assertEquals(2, saved.plays)
         assertEquals(0, saved.stepIndex)
         assertEquals(1_000L, saved.completedAt)
-        assertEquals("XP lands in the shared ledger", Lesson.DEFAULT_XP + LessonXp.PERFECT_BONUS, db.puzzleDao().totalXp().first())
 
         // Opening a finished lesson again keeps it finished.
         repository.saveStep("mate-1", stepIndex = 1, stepCount = 2)

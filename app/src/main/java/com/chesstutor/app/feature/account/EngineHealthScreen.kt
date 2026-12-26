@@ -1,5 +1,6 @@
 package com.chesstutor.app.feature.account
 
+import com.chesstutor.app.BuildConfig
 import com.chesstutor.app.design.CtSectionHeader
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
@@ -62,12 +63,11 @@ fun EngineHealthScreen(
     val healthy = !status.isDegraded && status.nativeState == NativeEngineState.READY
     val (headline, detail) = when {
         healthy -> "Stockfish is running" to
-            "Bots, hints and analysis use Stockfish on this phone, with its neural network."
+            "Bots, hints and analysis use ${BuildConfig.ENGINE_NAME} on this phone."
         status.nativeState == NativeEngineState.NOT_STARTED || status.nativeState == NativeEngineState.STARTING ->
             "Starting Stockfish" to "Run the check below to start it now."
         else -> "Using the Lite engine" to
-            "Stockfish is not running on this phone, so answers come from " +
-            "${if (status.lastAnswerSource == EngineSource.CLOUD) "an online engine" else "the small built-in engine"}. " +
+            "Stockfish is not running on this phone, so answers come from the small built-in engine. " +
             "Bots and analysis are weaker until it works. Run the check for details."
     }
 
@@ -114,7 +114,7 @@ fun EngineHealthScreen(
     }
 }
 
-/** "Speed on this phone": start-up, loading, the last analysis and import, measured here (plan Phase 6D). */
+/** "Speed on this phone": start-up, loading, the last analysis, measured here (plan Phase 6D). */
 @Composable
 private fun SpeedCard(perf: PerfSnapshot) {
     CtSectionHeader(title = "Speed on this phone")
@@ -137,6 +137,5 @@ internal fun speedLines(perf: PerfSnapshot): List<Pair<String, String>> {
     val rows = mutableListOf("App start" to ms(perf.startupMillis))
     listOf("Puzzles", "Openings", "Lessons").forEach { rows += "Loading ${it.lowercase()}" to ms(perf.loads[it]) }
     rows += "Last game review" to (perf.analysis?.let { "${it.positions} positions in ${ms(it.millis)} (${ms(it.msPerPosition)} each, depth ${it.depth})" } ?: "not yet")
-    rows += "Last import" to (perf.import?.let { "${it.games} games from ${it.source} in ${ms(it.millis)}" } ?: "not yet")
     return rows
 }

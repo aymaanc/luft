@@ -7,19 +7,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.chesstutor.app.core.Move
 import com.chesstutor.app.data.repository.InMemoryReviewRepository
 import com.chesstutor.app.data.settings.AppSettings
-import com.chesstutor.app.design.AppTheme
 import com.chesstutor.app.design.Appearance
 import com.chesstutor.app.design.CtTheme
 import com.chesstutor.app.domain.ReviewItem
 import com.chesstutor.app.domain.puzzle.InMemoryPuzzleRepository
-import com.chesstutor.app.domain.puzzle.LevelProgress
-import com.chesstutor.app.domain.puzzle.PlayerLevel
 import com.chesstutor.app.domain.puzzle.Puzzle
 import com.chesstutor.app.domain.puzzle.PuzzleGoal
 import com.chesstutor.app.domain.puzzle.PuzzleMode
@@ -89,7 +85,7 @@ class PuzzlesTabGalleryTest {
     /** Shows [content] in light, then dark, and saves both; [between] runs before each picture. */
     private fun shoot(name: String, between: () -> Unit = {}, content: @Composable () -> Unit) {
         compose.setContent {
-            CtTheme(theme = AppTheme.PARCHMENT, appearance = if (dark) Appearance.DARK else Appearance.LIGHT, reduceMotion = true) { content() }
+            CtTheme(appearance = if (dark) Appearance.DARK else Appearance.LIGHT, reduceMotion = true) { content() }
         }
         step()
         between()
@@ -102,8 +98,7 @@ class PuzzlesTabGalleryTest {
 
     private val state = PuzzlesHomeState(
         loading = false,
-        stats = PuzzleStats(rating = 1248, totalXp = 3420, playerLevel = PlayerLevel.fromXp(3420), solved = 80, solvedToday = true),
-        levels = (1..11).associateWith { LevelProgress(it, if (it % 3 == 0) 4 else 5, true, 1) } + (12 to LevelProgress(12, 3, false, 2)),
+        stats = PuzzleStats(rating = 1248, solved = 80, solvedToday = true),
     )
 
     private val patterns = mapOf(
@@ -122,7 +117,7 @@ class PuzzlesTabGalleryTest {
 
     @Test
     fun home() = shoot("01_puzzles") {
-        PuzzlesHomeScreen(state = state, dueReviewCount = 3, onPlayLevel = {}, onOpenModes = {}, onReviewMistakes = {})
+        PuzzlesHomeScreen(state = state, dueReviewCount = 3, onPractise = {}, onOpenModes = {}, onReviewMistakes = {})
     }
 
     @Test
@@ -143,19 +138,19 @@ class PuzzlesTabGalleryTest {
     @Test
     fun solving() {
         val player = PuzzlePlayer(
-            PuzzleRunSpec(PuzzleMode.LEVEL, "Level 3", level = 3, plannedCount = 5, nextPuzzle = { i, _ -> fools("p$i") }),
+            PuzzleRunSpec(PuzzleMode.THEME, "Mates", plannedCount = 5, nextPuzzle = { i, _ -> fools("p$i") }),
             InMemoryPuzzleRepository(), scope, clock = { scheduler.currentTime },
         )
         player.start()
         shoot("06_solving", between = { step(700) }) {
-            PuzzlePlayerScreen(player, AppSettings(), onFeedback = {}, onAnalyse = { _, _ -> }, onPlayLevel = {}, onBack = {})
+            PuzzlePlayerScreen(player, AppSettings(), onFeedback = {}, onAnalyse = { _, _ -> }, onBack = {})
         }
     }
 
     @Test
     fun solved() {
         val player = PuzzlePlayer(
-            PuzzleRunSpec(PuzzleMode.LEVEL, "Level 3", level = 3, plannedCount = 5, nextPuzzle = { i, _ -> fools("p$i") }),
+            PuzzleRunSpec(PuzzleMode.THEME, "Mates", plannedCount = 5, nextPuzzle = { i, _ -> fools("p$i") }),
             InMemoryPuzzleRepository(), scope, clock = { scheduler.currentTime },
         )
         player.start()
@@ -168,7 +163,7 @@ class PuzzlesTabGalleryTest {
                 step(400)
             }
         }) {
-            PuzzlePlayerScreen(player, AppSettings(), onFeedback = {}, onAnalyse = { _, _ -> }, onPlayLevel = {}, onBack = {})
+            PuzzlePlayerScreen(player, AppSettings(), onFeedback = {}, onAnalyse = { _, _ -> }, onBack = {})
         }
     }
 

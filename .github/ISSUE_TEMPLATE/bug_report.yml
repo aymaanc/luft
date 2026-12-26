@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in Chess Tutor does not work as it should.
+description: Something in Luft does not work as it should.
 labels: [bug]
 body:
   - type: textarea

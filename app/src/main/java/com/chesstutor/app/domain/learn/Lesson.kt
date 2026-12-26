@@ -120,8 +120,6 @@ data class Lesson(
     val title: String,
     val summary: String,
     val steps: List<LessonStep>,
-    /** XP for finishing it the first time. */
-    val xp: Int = DEFAULT_XP,
     /** The side at the bottom of the board. */
     val orientation: PieceColor = PieceColor.WHITE,
 ) {
@@ -139,7 +137,6 @@ data class Lesson(
     companion object {
         /** Fewer pieces than this make a nearly empty picture. */
         private const val FAIR_PICTURE = 12
-        const val DEFAULT_XP = 20
     }
 }
 

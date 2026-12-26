@@ -34,6 +34,8 @@ class ChessEngineManager(
     private val calculationDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Default,
     /** Where start-up and the self-test block. Tests pass their own dispatcher, so no thread outlives a test. */
     private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
+    /** Closed while the app is in the background: searches wait. */
+    val foreground: ForegroundGate = ForegroundGate(),
 ) {
     /**
      * Live engine status (for the "Lite engine" badge). Clients that cannot report health
@@ -67,6 +69,7 @@ class ChessEngineManager(
             }
         }
         try {
+            foreground.await()
             analysisService.analyze(fen = fen, depth = depth, movetimeMs = movetimeMs)?.let { analysis ->
                 EngineEvaluation(
                     centipawns = analysis.centipawns,
@@ -94,6 +97,7 @@ class ChessEngineManager(
         val chessPos = runCatching { ChessPosition(fen) }.getOrNull() ?: return@withContext null
         if (chessPos.isOver) return@withContext null
         try {
+            foreground.await()
             val analysis = analysisService.analyze(fen = fen, depth = depth, movetimeMs = movetimeMs)
             analysis?.let { chessPos.legalMoves.firstOrNull { it.uci == analysis.bestMoveUci } } ?: chessPos.legalMoves.firstOrNull()
         } catch (e: CancellationException) {
@@ -115,6 +119,7 @@ class ChessEngineManager(
         suspend fun local() = runCatching { localBotMoveSelector.selectMove(corePos, elo) }.getOrNull()
             ?.let { fallback -> chessPos.legalMoves.firstOrNull { it.uci == fallback.uci } }
         return@withContext try {
+            foreground.await()
             runCatching { engineClient.setStrengthRating(elo) }
             val depth = when {
                 elo < 800 -> 2
@@ -140,6 +145,7 @@ class ChessEngineManager(
             val chessPos = runCatching { ChessPosition(fen) }.getOrNull() ?: return@withContext null
             if (chessPos.isOver) return@withContext null
             try {
+                foreground.await()
                 analysisService.analyze(fen = fen, depth = null, movetimeMs = movetimeMs, multiPv = multiPv)
             } catch (e: CancellationException) {
                 throw e
@@ -153,12 +159,13 @@ class ChessEngineManager(
     suspend fun analyseLinesToDepth(fen: String, multiPv: Int, depth: Int): PositionAnalysis? = analyseLinesWithin(fen, multiPv, depth, null)
 
     /** Like [analyseLinesToDepth], also stopped after [movetimeMs] when it is given. */
-    suspend fun analyseLinesWithin(fen: String, multiPv: Int, depth: Int, movetimeMs: Int?): PositionAnalysis? =
+    suspend fun analyseLinesWithin(fen: String, multiPv: Int, depth: Int, movetimeMs: Int?, onProgress: ((List<EngineLine>) -> Unit)? = null): PositionAnalysis? =
         withContext(calculationDispatcher) {
             val chessPos = runCatching { ChessPosition(fen) }.getOrNull() ?: return@withContext null
             if (chessPos.isOver) return@withContext null
             try {
-                analysisService.analyze(fen = fen, depth = depth, movetimeMs = movetimeMs, multiPv = multiPv)
+                foreground.await()
+                analysisService.analyze(fen = fen, depth = depth, movetimeMs = movetimeMs, multiPv = multiPv, onProgress = onProgress)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -10,7 +10,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.chesstutor.app.board.BoardTheme
 import com.chesstutor.app.core.PieceColor
 import com.chesstutor.app.design.Appearance
-import com.chesstutor.app.design.AppTheme
 import com.chesstutor.app.design.CtTheme
 import com.chesstutor.app.domain.repertoire.LevelProgress
 import com.chesstutor.app.domain.repertoire.RepertoireIndex
@@ -74,7 +73,7 @@ class TrainScreenTest {
     @Test
     fun trainInTheDarkWithNothingDue() {
         compose.setContent {
-            CtTheme(theme = AppTheme.SLATE, appearance = Appearance.DARK, reduceMotion = true) {
+            CtTheme(appearance = Appearance.DARK, reduceMotion = true) {
                 TrainScreen(state.copy(books = state.books.map { it.copy(due = 0) }, dueSamples = emptyList()), TrainerState(loading = false), BoardTheme(), TrainActions({}, {}, {}))
             }
         }

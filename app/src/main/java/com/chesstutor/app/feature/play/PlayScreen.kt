@@ -1,5 +1,28 @@
 package com.chesstutor.app.feature.play
 
+import com.chesstutor.app.domain.account.MoveComment
+import com.chesstutor.app.design.CtTextPanel
+import androidx.compose.foundation.layout.ColumnScope
+import com.chesstutor.app.design.CtBoardScreenSpec
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import com.chesstutor.app.feature.home.openingSummary
+import com.chesstutor.app.feature.home.OpeningSelection
+import com.chesstutor.app.feature.home.OpeningPickerScreen
+import com.chesstutor.app.feature.account.qualityBadge
+import com.chesstutor.app.domain.opening.OpeningTree
+import com.chesstutor.app.domain.opening.GuideStep
+import com.chesstutor.app.design.CtToggleRow
+import com.chesstutor.app.design.CtListRow
+import com.chesstutor.app.design.CtChip
+import com.chesstutor.app.core.Move
+import com.chesstutor.app.board.SquareBadge
+import com.chesstutor.app.board.MarkKind
+import com.chesstutor.app.board.BoardSessionState
+import com.chesstutor.app.board.BoardArrow
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.activity.compose.BackHandler
+import com.chesstutor.app.domain.bot.BotProfile
 import androidx.compose.runtime.getValue
 import com.chesstutor.app.design.CtDialogBand
 import com.chesstutor.app.R
@@ -11,25 +34,15 @@ import androidx.compose.foundation.Image
 import android.content.Intent
 import android.content.Context
 import androidx.compose.runtime.setValue
-import com.chesstutor.app.feature.home.PlayerAvatar
 import com.chesstutor.app.design.CtControl
 import com.chesstutor.app.board.LookBackBoard
 import com.chesstutor.app.board.rememberLookBack
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Insights
@@ -49,18 +62,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.chesstutor.app.board.BoardClock
 import com.chesstutor.app.board.BoardEvalBar
 import com.chesstutor.app.board.BoardFeedback
 import com.chesstutor.app.board.BoardHost
-import com.chesstutor.app.board.BoardMoveList
 import com.chesstutor.app.board.BoardWithEvalBar
 import com.chesstutor.app.board.CapturedPieces
 import com.chesstutor.app.board.MaterialBalance
@@ -71,29 +81,20 @@ import com.chesstutor.app.data.settings.AppSettings
 import com.chesstutor.app.design.CtBoardScreen
 import com.chesstutor.app.design.CtButton
 import com.chesstutor.app.design.CtButtonStyle
-import com.chesstutor.app.design.CtCoachBubble
 import com.chesstutor.app.design.CtColors
 import com.chesstutor.app.design.CtConfirmDialog
 import com.chesstutor.app.design.CtIconButton
-import com.chesstutor.app.design.CtShapes
 import com.chesstutor.app.design.CtDialog
 import com.chesstutor.app.design.CtSpacing
-import com.chesstutor.app.design.CtSpeechBubble
-import com.chesstutor.app.design.CtTail
 import com.chesstutor.app.design.CtType
-import com.chesstutor.app.design.LocalReduceMotion
-import com.chesstutor.app.design.ctPressable
-import com.chesstutor.app.domain.MascotMood
-import com.chesstutor.app.domain.bot.ChatLevel
 import com.chesstutor.app.domain.opening.BattleMode
 import com.chesstutor.app.feature.home.BotAvatar
 import com.chesstutor.app.feature.home.battleCoachLine
 
 /**
  * A game against a bot (plan 6.1, Phase 7D, canvas `Play.dc.html`), built on the board screen
- * layout so the board never moves (D39): the bot's strip in the fixed row above the board, its
- * chat fading in over that strip (D41), you, the moves and the opening below the board, and
- * Resign, Undo, Hint and Chat at the bottom. The result opens in a centred card.
+ * layout so the board never moves (D39): the opening and the bot above the board, the clocks
+ * and the moves below it, and Options, Resign, Hint and Undo at the bottom. The result opens in a centred card.
  */
 @Composable
 fun PlayScreen(
@@ -101,11 +102,20 @@ fun PlayScreen(
     settings: AppSettings,
     onFeedback: (BoardFeedback) -> Unit,
     onRematch: () -> Unit,
-    onAnalyse: (startFen: String, moves: List<String>) -> Unit,
+    onAnalyse: (startFen: String, moves: List<String>, ply: Int) -> Unit,
     onBack: () -> Unit,
-    onChatLevel: (ChatLevel) -> Unit = {},
     /** Opens the saved game's Stockfish review (Account). */
     onReview: (gameId: String) -> Unit = {},
+    onLiveGrades: (Boolean) -> Unit = {},
+    onLiveReasons: (Boolean) -> Unit = {},
+    onBlunderGuard: (Boolean) -> Unit = {},
+    /** Quick match's level for the next game, for the result card; null for any other opponent. */
+    nextLevel: Int? = null,
+    /** The overlay switched on or off, and its chosen openings (none means any). */
+    onOpeningGuide: (on: Boolean, openings: Set<String>) -> Unit = { _, _ -> },
+    /** The opening database for the overlay's picker; null until it is read. */
+    openingTree: OpeningTree? = null,
+    onLoadOpenings: () -> Unit = {},
 ) {
     val state by game.state.collectAsState()
     val board by game.session.state.collectAsState()
@@ -117,7 +127,12 @@ fun PlayScreen(
     val whiteBottom = whiteAtBottom(settings.boardOrientation, setup.playerColor) != flipped
     val drill = game.battle?.mode == BattleMode.DRILL
     var optionsOpen by rememberSaveable { mutableStateOf(false) }
+    var pickingOpening by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
+    LaunchedEffect(game, settings.liveGrades, settings.liveReasons) { game.setLiveGrades(settings.liveGrades, settings.liveReasons) }
+    LaunchedEffect(game, settings.confirmMoves, settings.blunderGuard) { game.setMoveChecks(settings.confirmMoves, settings.blunderGuard) }
+    val guideOpenings = settings.guideOpenings.takeIf { settings.openingGuide }
+    LaunchedEffect(game, guideOpenings) { game.setOpeningGuide(guideOpenings) }
 
     // Each sound plays once, even when the screen recomposes.
     var lastSound by remember(game) { mutableIntStateOf(state.sound?.id ?: 0) }
@@ -130,24 +145,25 @@ fun PlayScreen(
     }
 
     val (whiteLeft, blackLeft) = remember(tick, state.whiteMs, state.blackMs, state.phase) { game.liveClocks }
-    fun clockOf(color: PieceColor) = if (color == PieceColor.WHITE) whiteLeft else blackLeft
-    val toMove = board.position.sideToMove
+    // A held move is on the board but not played, so it is still the player's turn.
+    val toMove = if (state.pending != null) setup.playerColor else board.position.sideToMove
     // Captured pieces and the material lead, worked out from the board (chess.com style).
     val material = remember(board.version) { MaterialBalance.of(board.start, board.position) }
     val pieceSet = settings.boardTheme.pieceSet
     @Composable
     fun takenBy(color: PieceColor) = CapturedPieces(material.takenBy(color), color.opposite(), material.leadOf(color), pieceSet)
-    val explore = { onAnalyse(setup.startFen, board.moves.map { it.uci }) }
-    // What the bot said, and in a bot-vs-bot game what the other one said, newest last (D92).
+    val clocks: @Composable (Boolean) -> Unit = { live ->
+        ClockRow(
+            whiteMs = whiteLeft,
+            blackMs = blackLeft,
+            running = toMove.takeIf { live && whiteLeft != null },
+            whiteTook = { takenBy(PieceColor.WHITE) },
+            blackTook = { takenBy(PieceColor.BLACK) },
+        )
+    }
+    // In an opening battle, one line says how the opening is going.
     val talk = rememberTalk(
-        listOfNotNull(
-            state.chatOf(state.botColor)?.let { TalkLine(it.id, it.text, speaker = if (watch != null) bot.name else null) },
-            watch?.let { other -> state.chatOf(setup.playerColor)?.let { TalkLine(it.id, it.text, speaker = other.name) } },
-            // In an opening battle the bot itself says how the line is going (D94: no second coach).
-            state.battleTitle?.let { battle ->
-                battleCoachLine(battle, state.opening, state.inBook, state.drillMessage).let { TalkLine(-1 - (it.hashCode() and 0x7FFFFFF), it) }
-            },
-        ),
+        listOfNotNull(state.battleTitle?.let { battle -> battleCoachLine(battle, state.opening, state.inBook, state.drillMessage).let { TalkLine(it.hashCode(), it) } }),
         key = game,
     )
 
@@ -157,30 +173,45 @@ fun PlayScreen(
     if (!over && resultClosed) resultClosed = false
     var confirmResign by rememberSaveable { mutableStateOf(false) }
     val look = rememberLookBack(board, key = game)
+    val explore = { onAnalyse(setup.startFen, board.moves.map { it.uci }, look.ply) }
 
     val title = when {
         watch != null -> "Bot vs bot"
         state.battleTitle != null -> "Opening battle"
         else -> "vs ${bot.name} · ${bot.rating}"
     }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // A five-inch screen has room for one row under the board: the moves keep it, and the clocks and captures go up to the bot.
+    val short = CtBoardScreenSpec.underHeight(maxWidth, maxHeight) < CLOCKS_AND_MOVES
+    // The explanation needs the room more than the opening's name and the bot, whose name is in the title.
+    val crowded = state.reasons != null && CtBoardScreenSpec.zoneHeight(maxHeight, CtBoardScreenSpec.boardSize(maxWidth, maxHeight)) < ROOM_FOR_ALL
     CtBoardScreen(
         title = title,
         onBack = onBack,
         zone = {
             // The opening, one quiet line at the top: whether you are still in book.
-            openingLine(state)?.let { Text(it, style = CtType.Caption.copy(color = CtColors.Text2), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            Talk(avatar = { BotAvatar(bot.face, bot.rating, size = 76.dp) }, lines = talk)
+            if (state.awaitsAnswer) HeldMoveLine(state)
+            else if (state.guide != null) GuideLine(state, brief = short && whiteLeft != null, onFollow = { onOpeningGuide(true, it) }) else openingLine(state)?.takeUnless { crowded }?.let { Text(it, style = CtType.Caption.copy(color = CtColors.Text2), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            val choosing = !state.awaitsAnswer && (state.guide as? GuideStep.Left)?.bookGoesOn == true
+            if (state.battleTitle != null) {
+                Talk(lines = talk)
+            } else if (((short && choosing) || crowded) && (whiteLeft == null || !short) && watch == null) {
+                // The openings to follow, or the explanation, take the bot's place; its name is in the title. Running clocks always stay.
+            } else {
+                val live = state.phase == GamePhase.PLAYER_TURN || state.phase == GamePhase.BOT_TURN
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CtSpacing.md)) {
+                    if (!crowded || watch != null) BotStrip(bot, thinking = live && !state.paused && toMove == state.botColor, modifier = Modifier.weight(1f))
+                    watch?.let { other -> BotStrip(other, thinking = live && !state.paused && toMove == setup.playerColor, modifier = Modifier.weight(1f)) }
+                    if (short && watch == null) Box(Modifier.weight(1.4f).align(Alignment.CenterVertically)) { clocks(live) }
+                }
+            }
+            // A move being asked about, or an opening to choose, comes first where there is little room.
+            state.reasons?.takeUnless { crowded && (state.awaitsAnswer || choosing) }?.let { LiveReasons(it, look.ply, both = look.shownPly == null && watch == null && toMove == setup.playerColor) }
         },
         under = {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
                 val live = state.phase == GamePhase.PLAYER_TURN || state.phase == GamePhase.BOT_TURN
-                ClockRow(
-                    whiteMs = whiteLeft,
-                    blackMs = blackLeft,
-                    running = toMove.takeIf { live && whiteLeft != null },
-                    whiteTook = { takenBy(PieceColor.WHITE) },
-                    blackTook = { takenBy(PieceColor.BLACK) },
-                )
+                if (!short) clocks(live)
                 MoveStrip(
                     entries = remember(board.version) { moveListOf(board.start, board.moves) },
                     currentPly = look.ply,
@@ -189,6 +220,7 @@ fun PlayScreen(
                     onForward = look::forward,
                     canGoBack = look.canGoBack,
                     canGoForward = look.ply < look.latestPly,
+                    grades = state.grades,
                 )
             }
         },
@@ -208,10 +240,11 @@ fun PlayScreen(
                         showCoordinates = settings.showCoordinates,
                         showLegalDots = settings.showLegalDots,
                         autoQueen = settings.autoQueen,
-                        arrows = listOfNotNull(state.hint),
+                        arrows = listOfNotNull(state.hint ?: guideArrow(state)),
+                        badges = liveBadges(state, board),
                         onFeedback = onFeedback,
                         // Queue a move while the bot thinks (D93).
-                        premoveColor = setup.playerColor.takeIf { watch == null && !over },
+                        premoveColor = setup.playerColor.takeIf { watch == null && !over && state.pending == null && !settings.confirmMoves },
                     )
                 }
             }
@@ -223,6 +256,10 @@ fun PlayScreen(
                     // Rematch and review live in the result card; this brings it back.
                     CtIconButton(icon = Icons.Rounded.Menu, contentDescription = "Options", onClick = options)
                     CtButton(text = "See the result", onClick = { resultClosed = false }, modifier = Modifier.weight(1f))
+                }
+                state.awaitsAnswer -> {
+                    CtButton(text = "Put it back", style = CtButtonStyle.Secondary, onClick = game::withdrawMove, modifier = Modifier.weight(1f))
+                    CtButton(text = "Play it", onClick = game::confirmMove, modifier = Modifier.weight(1f))
                 }
                 watch != null -> {
                     CtControl(Icons.Rounded.Menu, "Options", onClick = options)
@@ -245,8 +282,6 @@ fun PlayScreen(
         overlay = {
             CtDialog(visible = optionsOpen, onDismiss = { optionsOpen = false }) {
                 GameOptions(
-                    botName = bot.name.takeIf { watch == null && !drill },
-                    chatLevel = settings.chatLevel,
                     onFlip = {
                         flipped = !flipped
                         optionsOpen = false
@@ -256,7 +291,26 @@ fun PlayScreen(
                         explore()
                     },
                     onShare = if (over) { { game.pgn()?.let { sharePgn(context, it) } } } else null,
-                    onChatLevel = onChatLevel,
+                    switches = {
+                        if (!drill) CtToggleRow(title = "Grade moves as you play", checked = settings.liveGrades, onCheckedChange = onLiveGrades)
+                        if (!drill) CtToggleRow(title = "Explain moves as you play", checked = settings.liveReasons, onCheckedChange = onLiveReasons)
+                        if (!drill && watch == null) CtToggleRow(title = "Warn before a blunder", checked = settings.blunderGuard, onCheckedChange = onBlunderGuard)
+                        if (game.canGuide && !over) {
+                            CtToggleRow(title = "Show opening moves", checked = settings.openingGuide, onCheckedChange = { onOpeningGuide(it, settings.guideOpenings) })
+                            if (settings.openingGuide) {
+                                CtListRow(
+                                    title = "Opening to follow",
+                                    subtitle = if (settings.guideOpenings.isEmpty()) "Any opening" else openingSummary(settings.guideOpenings),
+                                    icon = null,
+                                    onClick = {
+                                        optionsOpen = false
+                                        onLoadOpenings()
+                                        pickingOpening = true
+                                    },
+                                )
+                            }
+                        }
+                    },
                 )
             }
             CtDialog(
@@ -269,16 +323,27 @@ fun PlayScreen(
                 } else {
                     GameResult(
                         state = state,
-                        settings = settings,
                         onRematch = onRematch,
                         onExplore = explore,
                         onReview = state.savedGameId?.let { id -> { onReview(id) } },
+                        nextLevel = nextLevel.takeIf { state.saved },
                         onBack = onBack,
                     )
                 }
             }
         },
     )
+    }
+    if (pickingOpening) {
+        BackHandler { pickingOpening = false }
+        OpeningPickerScreen(
+            tree = openingTree,
+            onPick = {},
+            onBack = { pickingOpening = false },
+            title = "Openings to follow",
+            selection = OpeningSelection(settings.guideOpenings, onChange = { onOpeningGuide(true, it) }),
+        )
+    }
     if (confirmResign) {
         CtConfirmDialog(
             title = "Resign this game?",
@@ -293,63 +358,96 @@ fun PlayScreen(
     }
 }
 
-/**
- * A player's strip: avatar, name, rating or "Thinking…", captured pieces and the clock. A bot's
- * chat fades in over its name, with a tail pointing at its face, and never changes the strip's
- * height (D41). Tap the line to close it.
- */
+/** The height of the clocks and the move list, one above the other. */
+private val CLOCKS_AND_MOVES = 84.dp
+
+/** Above the board, room for the opening, the bot and a few lines of explanation. */
+private val ROOM_FOR_ALL = 240.dp
+
+/** The opening overlay's arrow: the next move, on the player's turn only. */
+private fun guideArrow(state: BotGameState): BoardArrow? {
+    val next = state.guide as? GuideStep.Next ?: return null
+    if (state.phase != GamePhase.PLAYER_TURN) return null
+    val move = runCatching { Move.fromUci(next.uci) }.getOrNull() ?: return null
+    return BoardArrow(move.from, move.to, MarkKind.ALTERNATIVE)
+}
+
+/** Live icons on the last two moves, so the player's own stays up while the bot answers and after. */
 @Composable
-internal fun PlayerStrip(
-    name: String,
-    detail: String,
-    clock: Long?,
-    running: Boolean,
-    avatar: (@Composable () -> Unit)?,
-    captured: @Composable () -> Unit,
-    chat: ChatLine? = null,
-    onDismissChat: () -> Unit = {},
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(CtSpacing.md),
-    ) {
-        avatar?.invoke()
-        // A fixed height: a two-line chat may spill over it, but the strip never grows.
-        Box(Modifier.weight(1f).height(48.dp), contentAlignment = Alignment.CenterStart) {
-            Column(Modifier.semantics(mergeDescendants = true) {}) {
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(CtSpacing.sm)) {
-                    Text(name, style = CtType.TitleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    Text(detail, style = CtType.Caption, maxLines = 1)
-                }
-                captured()
-            }
-            ChatOverlay(chat, onDismissChat, Modifier.wrapContentHeight(unbounded = true))
-        }
-        if (clock != null) BoardClock(millis = clock, running = running)
+@ReadOnlyComposable
+private fun liveBadges(state: BotGameState, board: BoardSessionState): List<SquareBadge> {
+    val ply = board.moves.size
+    return listOf(ply - 1, ply).mapNotNull { p ->
+        val quality = state.grades[p] ?: return@mapNotNull null
+        val square = board.moves.getOrNull(p - 1)?.to ?: return@mapNotNull null
+        // Captured on its square: the newer move's grade takes the place.
+        if (p < ply && board.moves.last().to == square) null else qualityBadge(square, quality)
     }
 }
 
-/** A bot's line over its own strip; fades in and out (or just appears with Reduce motion). */
+/**
+ * The move at [ply] in words. On the player's turn it is [both] last moves, the player's own first:
+ * the bot answers at once, and its move must not push the word on the player's away.
+ */
 @Composable
-private fun ChatOverlay(chat: ChatLine?, onDismiss: () -> Unit, modifier: Modifier = Modifier, maxLines: Int = 2) {
-    // Keep the last line while it fades out.
-    var last by remember { mutableStateOf(chat) }
-    if (chat != null && chat != last) last = chat
-    val fade = if (LocalReduceMotion.current) 0 else 180
-    AnimatedVisibility(visible = chat != null, modifier = modifier, enter = fadeIn(tween(fade)), exit = fadeOut(tween(fade))) {
-        val line = last ?: return@AnimatedVisibility
-        CtSpeechBubble(
-            tail = CtTail.Start,
-            color = CtColors.Surface,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(CtShapes.CardSmall)
-                .ctPressable(onClickLabel = "Close message", onClick = onDismiss)
-                .semantics { liveRegion = LiveRegionMode.Polite },
-        ) {
-            Text(line.text, style = CtType.BodySmall.copy(color = CtColors.Text), maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+private fun ColumnScope.LiveReasons(reasons: Map<Int, MoveComment>, ply: Int, both: Boolean) {
+    val shown = (if (both) listOf(ply - 1, ply) else listOf(ply)).mapNotNull { reasons[it] }
+    CtTextPanel(about = ply) {
+        if (shown.isEmpty()) Text(if (ply == 0) "Each move is explained here." else "Looking at the move\u2026", style = CtType.Chat)
+        shown.forEach {
+            Column(verticalArrangement = Arrangement.spacedBy(CtSpacing.xxs)) {
+                Text(it.headline, style = CtType.TitleSmall)
+                Text(it.detail, style = CtType.Chat)
+            }
+        }
+    }
+}
+
+/** What a held move waits for. It does not say why a move is bad or what is better: finding that is the point. */
+@Composable
+private fun HeldMoveLine(state: BotGameState) {
+    Text(
+        if (state.pending == MoveCheck.BLUNDER) "Looks like a blunder. Sure?" else "Play this move?",
+        style = CtType.TitleSmall,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
+    )
+}
+
+/** The opening overlay's line above the board: still on the opening, or who left it and what else to follow. */
+@Composable
+private fun GuideLine(state: BotGameState, brief: Boolean, onFollow: (Set<String>) -> Unit) {
+    val step = state.guide ?: return
+    val text = when (step) {
+        is GuideStep.Next -> state.opening ?: "Follow the arrow"
+        GuideStep.Finished -> "End of the opening. From here you're on your own."
+        GuideStep.OutOfBook -> "No more book moves from here."
+        is GuideStep.Left -> if (step.by == state.setup.playerColor) "You left the opening." else "${state.setup.bot.name} left the opening."
+    }
+    val choice = step is GuideStep.Left && step.bookGoesOn
+    // With clocks on a short screen there is no room for both, and the buttons say enough.
+    if (!brief || !choice) Text(text, style = CtType.Caption.copy(color = CtColors.Text2), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    if (step is GuideStep.Left && step.bookGoesOn) {
+        Row(horizontalArrangement = Arrangement.spacedBy(CtSpacing.sm)) {
+            step.related?.let { name -> CtChip(text = "Follow ${name.substringBefore(':').removeSuffix(" Defense")}", modifier = Modifier.weight(1f, fill = false), onClick = { onFollow(setOf(name)) }) }
+            CtChip(text = "Any opening", onClick = { onFollow(emptySet()) })
+        }
+    }
+}
+
+/** Who you are playing: the bot's face, its name, and its rating or "Thinking…". */
+@Composable
+private fun BotStrip(bot: BotProfile, thinking: Boolean, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(CtSpacing.md),
+    ) {
+        BotAvatar(bot.face, bot.rating, size = 48.dp)
+        Column {
+            Text(bot.name, style = CtType.TitleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (thinking) "Thinking…" else "${bot.rating}", style = CtType.Caption, maxLines = 1)
         }
     }
 }
@@ -377,16 +475,16 @@ private fun openingLine(state: BotGameState): String? {
     return if (state.inBook) "$name, in book" else "$name, out of book"
 }
 
-/** The game's result (canvas `Play.dc.html` game-over card): who won, the coach, then what next. */
+/** The game's result (canvas `Play.dc.html` game-over card): who won, then what next. */
 @Composable
 private fun GameResult(
     state: BotGameState,
-    settings: AppSettings,
     onRematch: () -> Unit,
     onExplore: () -> Unit,
     onBack: () -> Unit,
     /** Null until the game is saved (and for watched games, which are not saved). */
     onReview: (() -> Unit)? = null,
+    nextLevel: Int? = null,
 ) {
     val result = state.result ?: return
     val bot = state.setup.bot
@@ -396,13 +494,6 @@ private fun GameResult(
         watch != null -> "${if (result.winner == state.botColor) bot.name else watch.name} won"
         state.playerWon -> "You won!"
         else -> "${bot.name} won"
-    }
-    val coach = when {
-        watch != null -> "What a game! Want to watch them swap colours?"
-        result.winner == null -> "A fair fight. Want to go again?"
-        state.playerWon && state.hintsUsed == 0 && state.takebacksUsed == 0 -> "Clean win, no help at all. Brilliant!"
-        state.playerWon -> "Well played! Try it with fewer hints next time."
-        else -> "Every loss teaches something. Review it to see where it turned."
     }
     Column(
         modifier = Modifier.fillMaxWidth().semantics {
@@ -414,19 +505,14 @@ private fun GameResult(
     ) {
         Text(title, style = CtType.Headline)
         Text(result.end.label.replaceFirstChar { it.uppercase() }, style = CtType.Body)
+        if (nextLevel != null) Text(if (nextLevel == bot.rating) "Your next rival stays at $nextLevel" else "Your next rival is rated $nextLevel", style = CtType.Caption)
     }
-    CtCoachBubble(
-        mascot = settings.mascot,
-        text = coach,
-        mood = if (state.playerWon) MascotMood.PROUD else if (result.winner == null) MascotMood.READY else MascotMood.KIND,
-        modifier = Modifier.fillMaxWidth(),
-    )
     if (onReview != null) {
         CtButton(text = "Review this game", icon = Icons.Rounded.Insights, onClick = onReview, modifier = Modifier.fillMaxWidth())
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         CtButton(
-            text = "Rematch",
+            text = if (nextLevel != null) "Next game" else "Rematch",
             style = if (onReview != null) CtButtonStyle.Secondary else CtButtonStyle.Primary,
             onClick = onRematch,
             modifier = Modifier.weight(1f),

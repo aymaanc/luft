@@ -33,22 +33,19 @@ class PlayerPictureChoicesTest {
     val compose = createComposeRule()
 
     private var chosen by mutableStateOf<PlayerPicture>(PlayerPicture.None)
-    private var chessComTaps = 0
 
     private fun label(text: String) = SemanticsMatcher("click label $text") { it.config.getOrNull(SemanticsActions.OnClick)?.label == text }
 
-    private fun show(chessComUser: String?, busy: Boolean = false) {
+    private fun show(busy: Boolean = false) {
         compose.setContent {
             CtTheme(reduceMotion = true) {
                 Column {
                     PlayerPictureChoices(
                         current = chosen,
                         name = "Kenny",
-                        chessComUser = chessComUser,
                         busy = busy,
                         message = null,
                         onPhone = {},
-                        onChessCom = { chessComTaps++ },
                         onChoose = { chosen = it },
                     )
                 }
@@ -58,7 +55,7 @@ class PlayerPictureChoicesTest {
 
     @Test
     fun aFaceCanBeChosenAndRemoved() {
-        show(chessComUser = null)
+        show()
         compose.onNode(label("Use Juno as your picture")).performClick()
         assertEquals(PlayerPicture.Face("juno"), chosen)
         compose.onNode(label("Use Juno as your picture")).assertIsSelected()
@@ -69,29 +66,8 @@ class PlayerPictureChoicesTest {
     }
 
     @Test
-    fun aCoachCanBeChosenToo() {
-        show(chessComUser = null)
-        compose.onNode(label("Use Pip as your picture")).performClick()
-        assertEquals(PlayerPicture.Coach("pip"), chosen)
-    }
-
-    /** Lichess has no pictures, so the button only makes sense for a linked Chess.com account. */
-    @Test
-    fun theChessComPictureIsOfferedOnlyWhenThatAccountIsLinked() {
-        show(chessComUser = null)
-        compose.onNodeWithText("Use my Chess.com picture").assertDoesNotExist()
-    }
-
-    @Test
-    fun aLinkedChessComAccountOffersItsPicture() {
-        show(chessComUser = "kenny")
-        compose.onNodeWithText("Use my Chess.com picture").performClick()
-        assertEquals(1, chessComTaps)
-    }
-
-    @Test
     fun theButtonsWaitWhileAPictureIsLoading() {
-        show(chessComUser = "kenny", busy = true)
+        show(busy = true)
         compose.onNodeWithText("Choose a photo").assertIsNotEnabled()
     }
 }

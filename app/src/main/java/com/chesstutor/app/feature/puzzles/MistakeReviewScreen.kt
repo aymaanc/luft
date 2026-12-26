@@ -1,6 +1,6 @@
 package com.chesstutor.app.feature.puzzles
 
-import com.chesstutor.app.design.CtTutor
+import com.chesstutor.app.design.CtTextPanel
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,7 +31,6 @@ import com.chesstutor.app.design.CtIconButton
 import com.chesstutor.app.design.CtScreenBackground
 import com.chesstutor.app.design.CtTopBar
 import com.chesstutor.app.design.CtType
-import com.chesstutor.app.domain.MascotMood
 
 /** What the mistakes review can do. */
 data class MistakeReviewActions(
@@ -87,15 +86,7 @@ fun MistakeReviewScreen(
         onBack = actions.onBack,
         modifier = modifier,
         zone = {
-            CtTutor(
-                settings.mascot,
-                mood = when {
-                    ui.done -> MascotMood.PROUD
-                    ui.wrong -> MascotMood.KIND
-                    hint != null -> MascotMood.THINKING
-                    else -> MascotMood.READY
-                },
-            ) { Text(ui.message, style = CtType.Chat) }
+            CtTextPanel { Text(ui.message, style = CtType.Chat) }
         },
         under = {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

@@ -1,6 +1,9 @@
 package com.chesstutor.app.feature.analysis
 
-import com.chesstutor.app.feature.play.MIN_READ_MS
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import kotlinx.coroutines.CompletableDeferred
 import android.net.Uri
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onRoot
@@ -99,15 +102,115 @@ class AnalysisScreenTest {
                 AnalysisScreen(startFen = Position.STARTING_FEN, settings = AppSettings(), line = listOf("f2f3"), engine = JudgingEngine(), onFeedback = {}, onBack = {})
             }
         }
-        compose.onNodeWithText("Play a move and I'll tell you how good it was.").assertExists()
+        compose.onNodeWithText("Play a move to see how good it was.").assertExists()
         compose.onNode(hasContentDescription("Next move")).performClick()
         compose.waitForIdle()
-        compose.mainClock.advanceTimeBy(MIN_READ_MS) // the coach's last line stays readable first (D97)
         compose.onNodeWithText("Pawn to f3 is a blunder", substring = true).assertExists()
         compose.onNode(hasContentDescription("1. f3 Blunder")).assertExists()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/explore_blunder.png")
         compose.onNodeWithText("Try again").performClick()
-        compose.onNodeWithText("Play a move and I'll tell you how good it was.").assertExists()
+        compose.onNodeWithText("Play a move to see how good it was.").assertExists()
+    }
+
+    /** From a game: it opens where the game was, on the player's side, and says whose move is whose. */
+    @Test
+    fun aGameOpensWhereItWasAndKnowsThePlayer() {
+        val engine = JudgingEngine()
+        compose.setContent {
+            CtTheme(reduceMotion = true) {
+                AnalysisScreen(
+                    startFen = Position.STARTING_FEN, settings = AppSettings(), line = listOf("f2f3", "e7e5", "a2a3"), engine = engine, onFeedback = {}, onBack = {},
+                    player = PieceColor.BLACK, openAt = 1,
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNode(hasContentDescription("Chess board. Black to move. Black at the bottom.")).assertExists()
+        compose.onNodeWithText("You play Black").assertExists()
+        compose.onNodeWithText("Your opponent's pawn to f3 is a blunder").assertExists()
+        compose.onNodeWithText("What the engine expects next").assertExists()
+        compose.onNode(hasContentDescription("Next move")).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Your pawn to e5", substring = true).assertExists()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/explore_player.png")
+    }
+
+    /** The first quick answer shows at once; the line under it says a deeper look is still going on, then what came of it. */
+    @Test
+    fun theSearchSaysItIsStillGoingOnAndWhatChanged() {
+        val deeper = CompletableDeferred<Unit>()
+        var report: ((List<EngineLine>) -> Unit)? = null
+        val engine = object : EngineService by JudgingEngine() {
+            override suspend fun analyse(fen: String, lines: Int, movetimeMs: Int) = listOf(EngineLine(1, listOf("d2d4"), 20, depth = 8))
+            override suspend fun analyseLive(fen: String, lines: Int, depth: Int, movetimeMs: Int, onProgress: (List<EngineLine>) -> Unit): List<EngineLine> {
+                report = onProgress
+                deeper.await()
+                return listOf(EngineLine(1, listOf("e2e4", "e7e5"), 30, depth = 18))
+            }
+        }
+        compose.setContent {
+            CtTheme(reduceMotion = true) { AnalysisScreen(startFen = Position.STARTING_FEN, settings = AppSettings(), engine = engine, onFeedback = {}, onBack = {}) }
+        }
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText("White's best move is pawn to d4.").assertExists()
+        compose.onNodeWithText("Still checking for better, depth 8").assertExists()
+        report!!(listOf(EngineLine(1, listOf("a2a3"), 0, depth = 3)))
+        compose.mainClock.advanceTimeBy(200)
+        compose.onNodeWithText("White's best move is pawn to d4.").assertExists()
+        report!!(listOf(EngineLine(1, listOf("e2e4"), 30, depth = 12)))
+        compose.mainClock.advanceTimeBy(200)
+        compose.onNodeWithText("White's best move is pawn to e4.").assertExists()
+        compose.onNodeWithText("Still checking for better, depth 12").assertExists()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/explore_thinking.png")
+        deeper.complete(Unit)
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText("Checked to depth 18. First choice was d4").assertExists()
+        compose.onNodeWithText("It takes space in the centre and opens a line for the bishop.").assertExists()
+    }
+
+    /** 1.e4 e5 2.Bc4 Nc6 3.Qh5 Nf6: the explanation gains that the mate was already threatened. */
+    @Test
+    fun aMissedThreatIsAddedOnceBothEnginesWereAsked() {
+        val engine = object : EngineService by JudgingEngine() {
+            override suspend fun analyse(fen: String, lines: Int, movetimeMs: Int): List<EngineLine> =
+                if (Position.fromFen(fen).sideToMove == PieceColor.WHITE) listOf(EngineLine(1, listOf("h5f7"), mateInMoves = 1)) else listOf(EngineLine(1, listOf("g7g6", "h5f3"), 30))
+            override suspend fun analyseWithin(fen: String, lines: Int, depth: Int, movetimeMs: Int) = analyse(fen, lines, movetimeMs)
+            override suspend fun analyseLive(fen: String, lines: Int, depth: Int, movetimeMs: Int, onProgress: (List<EngineLine>) -> Unit) = analyse(fen, lines, movetimeMs)
+        }
+        compose.setContent {
+            CtTheme(reduceMotion = true) {
+                AnalysisScreen(startFen = "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3", settings = AppSettings(), line = listOf("g8f6"), engine = engine, onFeedback = {}, onBack = {}, player = PieceColor.BLACK, openAt = 1)
+            }
+        }
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("It was already a threat before this move", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Your opponent was threatening queen takes f7, checkmate. This move does not stop that.").assertExists()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/explore_threat.png")
+    }
+
+    @Test
+    fun theDetailedLevelCanBeSwitchedOff() {
+        var settings by mutableStateOf(AppSettings())
+        compose.setContent {
+            CtTheme(reduceMotion = true) {
+                AnalysisScreen(startFen = Position.STARTING_FEN, settings = settings, line = listOf("f2f3"), engine = JudgingEngine(), onFeedback = {}, onBack = {}, openAt = 1, onDetailed = { settings = settings.copy(detailedReasons = it) })
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("How the game changed").assertExists()
+        compose.onNode(hasContentDescription("More options")).performClick()
+        compose.onNodeWithText("Simple explanations").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("How the game changed").assertDoesNotExist()
+        compose.onNodeWithText("Pawn to f3 is a blunder").assertExists()
+    }
+
+    @Test
+    fun theRouteCarriesThePlayerAndThePlace() {
+        val uri = Uri.parse(AppRoutes.analysis(Position.STARTING_FEN, listOf("e2e4", "e7e5"), player = PieceColor.BLACK, at = 2))
+        assertEquals("black", uri.getQueryParameter(AppRoutes.ANALYSIS_PLAYER_ARG))
+        assertEquals("2", uri.getQueryParameter(AppRoutes.ANALYSIS_AT_ARG))
+        assertEquals(null, Uri.parse(AppRoutes.analysis(fen)).getQueryParameter(AppRoutes.ANALYSIS_PLAYER_ARG))
     }
 
     @Test

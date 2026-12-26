@@ -1,5 +1,6 @@
 package com.chesstutor.app.navigation
 
+import com.chesstutor.app.core.PieceColor
 import com.chesstutor.app.domain.account.GameFilter
 import com.chesstutor.app.domain.account.TimeClass
 /**
@@ -88,10 +89,6 @@ object AppRoutes {
     const val LEARN_OPENING_PATTERN = "learn/opening/{$OPENING_ID_ARG}"
     fun learnOpening(id: String): String = "learn/opening/$id"
     fun course(id: String): String = "learn/course/$id"
-    /** One video from a Watch row, on its own page (D100). */
-    const val VIDEO_ID_ARG = "videoId"
-    const val VIDEO_PATTERN = "learn/video/{$VIDEO_ID_ARG}"
-    fun video(id: String): String = "learn/video/$id"
     /** A bot's page (pick colour, clock and rules), then the game itself, full screen in Home. */
     const val BOT_ID_ARG = "botId"
     const val BOT_PATTERN = "home/bot/{$BOT_ID_ARG}"
@@ -114,6 +111,8 @@ object AppRoutes {
     fun trainPositions(endgames: Boolean): String = "train/positions/${if (endgames) "endgames" else "middlegames"}"
     const val TRAIN_POSITION_RUN = "train/position-run"
     /** The learner's repeated mistakes, from their own games (Phase 12, step 4). */
+    /** Adds games from a PGN, pasted or in a file. */
+    const val IMPORT = "account/import"
     const val TRAIN_FROM_GAMES = "train/from-games"
     /** Your openings: the player's own lines, one of them, and a new one. */
     const val TRAIN_LINES = "train/lines"
@@ -121,15 +120,6 @@ object AppRoutes {
     const val TRAIN_LINE_PATTERN = "train/line/{$TRAIN_LINE_ARG}"
     fun trainLine(id: String): String = "train/line/$id"
     const val TRAIN_LINE_NEW = "train/line-new"
-    /** Play a friend (Phase 11): the setup page, its opening and position pickers, and the game. */
-    const val FRIEND = "home/friend"
-    const val FRIEND_OPENING = "home/friend/opening"
-    const val FRIEND_POSITION = "home/friend/position"
-    const val FRIEND_PLAY = "home/friend/play"
-    /** Nearby (Phase 11C): the host's code, or the joiner typing it. */
-    const val FRIEND_NEARBY_ARG = "role"
-    const val FRIEND_NEARBY_PATTERN = "home/friend/nearby/{$FRIEND_NEARBY_ARG}"
-    fun friendNearby(join: Boolean): String = "home/friend/nearby/${if (join) "join" else "host"}"
     /** The bot builder: a new bot, or one of "My bots" to edit. */
     const val BUILDER_PATTERN = "home/builder?$BOT_ID_ARG={$BOT_ID_ARG}"
     /** The full opening list for the bot being built; the side is "white" or "black". */
@@ -144,17 +134,24 @@ object AppRoutes {
     const val ANALYSIS_ENGINE_ARG = "engine"
     /** The engine's strength; 0 for full strength. */
     const val ANALYSIS_ELO_ARG = "elo"
+    /** The side the player has ("white" or "black"), so the words say whose move it is; empty when nobody plays. */
+    const val ANALYSIS_PLAYER_ARG = "player"
+    /** How many moves of the line are already on the board. */
+    const val ANALYSIS_AT_ARG = "at"
     const val ANALYSIS_PATTERN = "analysis?$ANALYSIS_FEN_ARG={$ANALYSIS_FEN_ARG}&$ANALYSIS_LINE_ARG={$ANALYSIS_LINE_ARG}" +
-        "&$ANALYSIS_ENGINE_ARG={$ANALYSIS_ENGINE_ARG}&$ANALYSIS_ELO_ARG={$ANALYSIS_ELO_ARG}"
+        "&$ANALYSIS_ENGINE_ARG={$ANALYSIS_ENGINE_ARG}&$ANALYSIS_ELO_ARG={$ANALYSIS_ELO_ARG}" +
+        "&$ANALYSIS_PLAYER_ARG={$ANALYSIS_PLAYER_ARG}&$ANALYSIS_AT_ARG={$ANALYSIS_AT_ARG}"
 
     /**
      * Route to Explore (the analysis board) on [fen], with [line] (UCI moves) loaded as the
      * main line, for example a puzzle's solution, and optionally the engine playing
-     * [engineSide] at [engineElo] (null: full strength). Spaces and slashes are encoded.
+     * [engineSide] at [engineElo] (null: full strength). [player] is the side the player has, and
+     * [at] how many moves of [line] to open after. Spaces and slashes are encoded.
      */
-    fun analysis(fen: String, line: List<String> = emptyList(), engineSide: String? = null, engineElo: Int? = null): String =
+    fun analysis(fen: String, line: List<String> = emptyList(), engineSide: String? = null, engineElo: Int? = null, player: PieceColor? = null, at: Int = 0): String =
         "analysis?$ANALYSIS_FEN_ARG=${encode(fen)}&$ANALYSIS_LINE_ARG=${encode(line.joinToString(" "))}" +
-            (engineSide?.let { "&$ANALYSIS_ENGINE_ARG=$it&$ANALYSIS_ELO_ARG=${engineElo ?: 0}" } ?: "")
+            (engineSide?.let { "&$ANALYSIS_ENGINE_ARG=$it&$ANALYSIS_ELO_ARG=${engineElo ?: 0}" } ?: "") +
+            (player?.let { "&$ANALYSIS_PLAYER_ARG=${it.name.lowercase()}" } ?: "") + (if (at > 0) "&$ANALYSIS_AT_ARG=$at" else "")
 
     /** Every bot, your own bots, "Build a bot" and "Watch two" (D42). */
     const val BOTS = "home/bots"
@@ -162,18 +159,14 @@ object AppRoutes {
     const val PLAY_MENU = "home/play-menu"
     /** The computer at any strength, side and clock (D92). */
     const val CUSTOM_GAME = "home/custom-game"
-    /** A custom game with a chosen Chess960 start (D92). */
-    const val CHESS960 = "home/chess960"
-    /** What's new in the version waiting to be installed (D90): from the Home icon, the prompt and Settings. */
-    const val WHATS_NEW = "home/whats-new"
     /** Explore's start page on Home: choose the position and who the engine plays. */
     const val EXPLORE = "home/explore"
 
     private fun encode(value: String): String = java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
-    private val accountPages = setOf(ENGINE_HEALTH, BOARD_SETTINGS, SETTINGS, LICENCES, GAME_PATTERN, GAMES_PATTERN, STATS_PATTERN, TRAINING)
-    private val learnPages = setOf(LEARN_CATEGORY_PATTERN, COURSE_PATTERN, TRAINER, REPERTOIRE_PATTERN, LEARN_OPENING_PATTERN, VIDEO_PATTERN)
-    private val homePages = setOf(BOTS, WHATS_NEW, PLAY_MENU, CUSTOM_GAME, CHESS960)
+    private val accountPages = setOf(ENGINE_HEALTH, BOARD_SETTINGS, SETTINGS, LICENCES, GAME_PATTERN, GAMES_PATTERN, IMPORT, STATS_PATTERN, TRAINING)
+    private val learnPages = setOf(LEARN_CATEGORY_PATTERN, COURSE_PATTERN, TRAINER, REPERTOIRE_PATTERN, LEARN_OPENING_PATTERN)
+    private val homePages = setOf(BOTS, PLAY_MENU, CUSTOM_GAME)
     private val puzzlePages = emptySet<String>()
     private val trainPages = setOf(TRAIN_SIDE_PATTERN, TRAIN_POSITIONS_PATTERN, TRAIN_FROM_GAMES, TRAIN_LINES, TRAIN_LINE_PATTERN)
 

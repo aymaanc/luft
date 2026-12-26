@@ -48,21 +48,14 @@ import com.chesstutor.app.design.CtSpacing
 import com.chesstutor.app.design.CtType
 import com.chesstutor.app.design.LocalReduceMotion
 import com.chesstutor.app.design.ctPressable
-import com.chesstutor.app.domain.game.PlayerClock
 import com.chesstutor.app.domain.game.TimeControl
 import kotlin.math.roundToInt
 
 /** Keeps a [TimeControl] across rotation and process death. */
 val TimeControlSaver = Saver<TimeControl, String>(save = { it.encode() }, restore = { TimeControl.decode(it) })
 
-/** A friend game's clock as a [TimeControl]: none, or the same start and increment. */
-fun PlayerClock?.asTimeControl(): TimeControl = this?.let { TimeControl(it.initialMs, it.incrementMs) } ?: TimeControl.NONE
-
-/** The [PlayerClock] for a [TimeControl]; null plays without one. */
-val TimeControl.playerClock: PlayerClock? get() = initialMs?.let { PlayerClock(it, incrementMs) }
-
 /**
- * The one clock picker (D92) for bot games, custom games and friend games: closed, a row with
+ * The one clock picker (D92) for bot games and custom games: closed, a row with
  * the choice; open, bullet, blitz and rapid, no clock, and a custom clock with two sliders.
  */
 @Composable

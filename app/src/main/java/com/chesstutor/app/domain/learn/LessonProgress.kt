@@ -15,7 +15,6 @@ data class LessonProgress(
     val challengeCount: Int = 0,
     /** Every challenge solved cleanly in one run, at least once. */
     val perfect: Boolean = false,
-    val xpEarned: Int = 0,
     val completedAt: Long? = null,
     /** When the lesson was last played, for Learn's Continue card (D112); null when not known. */
     val updatedAt: Long? = null,
@@ -23,26 +22,21 @@ data class LessonProgress(
     val started: Boolean get() = completed || stepIndex > 0
 }
 
-/** What finishing a lesson gave the player, for the Done card. */
+/** What finishing a lesson changed, for the Done page. */
 data class LessonCompletion(
-    val xp: Int,
     val firstTime: Boolean,
     val newlyPerfect: Boolean,
     val progress: LessonProgress,
 )
 
 /**
- * XP for lessons (plan section 5.3: earned by learning, never by tapping around). The
- * lesson's XP comes once, the first time it is finished; a perfect bonus comes once, the
- * first time every challenge is solved cleanly in one run. Replays give nothing.
+ * What finishing a lesson changes. A lesson stays completed, and perfect once every challenge
+ * was solved cleanly in one run.
  */
-object LessonXp {
-    const val PERFECT_BONUS = 10
-
+object LessonCompletions {
     fun complete(lesson: Lesson, previous: LessonProgress?, result: LessonResult, now: Long): LessonCompletion {
         val firstTime = previous?.completed != true
         val newlyPerfect = result.perfect && lesson.quizCount > 0 && previous?.perfect != true
-        val xp = (if (firstTime) lesson.xp else 0) + (if (newlyPerfect) PERFECT_BONUS else 0)
         val progress = LessonProgress(
             lessonId = lesson.id,
             stepIndex = 0,
@@ -52,10 +46,9 @@ object LessonXp {
             bestCleanChallenges = maxOf(previous?.bestCleanChallenges ?: 0, result.cleanChallenges),
             challengeCount = lesson.quizCount,
             perfect = previous?.perfect == true || (result.perfect && lesson.quizCount > 0),
-            xpEarned = (previous?.xpEarned ?: 0) + xp,
             completedAt = if (firstTime) now else previous?.completedAt,
         )
-        return LessonCompletion(xp = xp, firstTime = firstTime, newlyPerfect = newlyPerfect, progress = progress)
+        return LessonCompletion(firstTime = firstTime, newlyPerfect = newlyPerfect, progress = progress)
     }
 }
 
@@ -68,6 +61,6 @@ interface LessonProgressRepository {
     /** Remembers the step to resume at. A finished lesson stays finished. */
     suspend fun saveStep(lessonId: String, stepIndex: Int, stepCount: Int)
 
-    /** Records a finished lesson and its XP (in the shared XP ledger). */
+    /** Records a finished lesson. */
     suspend fun complete(lesson: Lesson, result: LessonResult): LessonCompletion
 }

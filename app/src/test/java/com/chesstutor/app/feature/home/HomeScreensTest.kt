@@ -131,7 +131,7 @@ class HomeScreensTest {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/Home.png")
         compose.onNodeWithText("vs Juno").performClick()
         assertTrue(resumed)
-        compose.onNodeWithText("${recommended.name}, ${recommended.rating}").assertExists()
+        compose.onNodeWithText("Rival, ${home.matchLevel}").assertExists()
         // D42: the bots live behind Play, not on Home itself.
         compose.onNodeWithText("Meet the bots").assertDoesNotExist()
         compose.onNodeWithText("Play").performClick()
@@ -184,7 +184,7 @@ class HomeScreensTest {
         var chosen: Pair<SideChoice, GameRules>? = null
         compose.setContent {
             CtTheme(reduceMotion = true) {
-                BotSetupScreen(BotRoster.byId("marlo")!!, onPlay = { side, rules, _ -> chosen = side to rules }, onBack = {})
+                BotSetupScreen(BotRoster.byId("marlo")!!, onPlay = { side, rules -> chosen = side to rules }, onBack = {})
             }
         }
         compose.onNodeWithText("Have a pawn, on me. It gets wild from here.").assertExists()
@@ -211,7 +211,7 @@ class HomeScreensTest {
         var reviewed: String? = null
         compose.setContent {
             CtTheme(reduceMotion = true) {
-                PlayScreen(game, AppSettings(), onFeedback = {}, onRematch = { rematch = true }, onAnalyse = { _, _ -> }, onBack = {}, onReview = { reviewed = it })
+                PlayScreen(game, AppSettings(), onFeedback = {}, onRematch = { rematch = true }, onAnalyse = { _, _, _ -> }, onBack = {}, onReview = { reviewed = it })
             }
         }
         step()
@@ -255,7 +255,7 @@ class HomeScreensTest {
         game.start()
         compose.setContent {
             CtTheme(reduceMotion = true) {
-                PlayScreen(game, AppSettings(), onFeedback = {}, onRematch = {}, onAnalyse = { _, _ -> }, onBack = {})
+                PlayScreen(game, AppSettings(), onFeedback = {}, onRematch = {}, onAnalyse = { _, _, _ -> }, onBack = {})
             }
         }
         step()
@@ -423,39 +423,30 @@ class HomeScreensTest {
         assertEquals(setOf("Sicilian Defense: Najdorf Variation"), picked)
     }
 
-    /** Regression (phone review): a bot's chat line used to push the board down and up. */
+    /** Regression (phone review): text above the board used to push it down and up. */
     @Test
-    fun aChatLineFloatsOverTheBoardWithoutMovingIt() {
+    fun theBoardStaysPutWhileTheBotThinks() {
         val engine = FakeEngine()
         val game = BotGame(
             GameSetup(BotRoster.byId("wayne")!!.profile, PieceColor.WHITE), BotBrain(engine, Random(3)), engine,
             { OpeningTree.EMPTY }, InMemoryGameRepository(), scope, clock = { scheduler.currentTime },
-            chatLevel = { com.chesstutor.app.domain.bot.ChatLevel.LOTS },
         )
         game.start()
         compose.setContent {
             CtTheme(reduceMotion = true) {
-                PlayScreen(game, AppSettings(), onFeedback = {}, onRematch = {}, onAnalyse = { _, _ -> }, onBack = {})
+                PlayScreen(game, AppSettings(), onFeedback = {}, onRematch = {}, onAnalyse = { _, _, _ -> }, onBack = {})
             }
         }
         step()
-        val greeting = game.state.value.chat!!.text
         val board = compose.onNodeWithContentDescription("Chess board", substring = true)
-        val withChat = board.fetchSemanticsNode().boundsInRoot
-        compose.onNodeWithText(greeting).assertExists()
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/Play_chat.png")
-        step(6_000)
-        assertEquals("the line faded", null, game.state.value.chat)
-        assertEquals("the board did not move", withChat, board.fetchSemanticsNode().boundsInRoot)
-
+        val before = board.fetchSemanticsNode().boundsInRoot
         game.session.onMove(com.chesstutor.app.core.LegalMoveGenerator.generateLegalMoves(game.session.game.position).first { it.uci == "e2e4" })
+        step(10)
+        compose.onNodeWithText("Thinking…", substring = true).assertExists()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/Play_thinking.png")
+        assertEquals("the board did not move", before, board.fetchSemanticsNode().boundsInRoot)
         step(5_000)
-        game.state.value.chat?.let { line ->
-            compose.onNodeWithText(line.text).performClick()
-            compose.waitForIdle()
-            assertEquals("a tap closes it", null, game.state.value.chat)
-        }
-        assertEquals(withChat, board.fetchSemanticsNode().boundsInRoot)
+        assertEquals(before, board.fetchSemanticsNode().boundsInRoot)
     }
 }
 

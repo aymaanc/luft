@@ -16,7 +16,7 @@ data class PuzzleAttemptEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val puzzleId: String,
     val puzzleRating: Int,
-    /** Where it was played: LEVEL, RUSH, DAILY, THEME, CUSTOM or REVIEW. */
+    /** Where it was played: PRACTISE, RUSH, DAILY, THEME, CUSTOM or REVIEW. */
     val mode: String,
     val levelNumber: Int?,
     val solved: Boolean,
@@ -84,12 +84,6 @@ interface PuzzleDao {
     @Insert
     suspend fun insertAttempt(attempt: PuzzleAttemptEntity): Long
 
-    @Insert
-    suspend fun insertXp(event: XpEventEntity): Long
-
-    @Query("SELECT COALESCE(SUM(amount), 0) FROM xp_event")
-    fun totalXp(): Flow<Int>
-
     @Query("SELECT * FROM puzzle_profile WHERE id = 1")
     suspend fun profile(): PuzzleProfileEntity?
 
@@ -105,15 +99,6 @@ interface PuzzleDao {
     /** When each solved puzzle was finished, for the day streak. */
     @Query("SELECT finishedAt FROM puzzle_attempt WHERE solved = 1")
     fun solvedTimes(): Flow<List<Long>>
-
-    @Query("SELECT * FROM puzzle_level_progress")
-    fun levelProgress(): Flow<List<LevelProgressEntity>>
-
-    @Query("SELECT * FROM puzzle_level_progress")
-    suspend fun allLevels(): List<LevelProgressEntity>
-
-    @Upsert
-    suspend fun upsertLevel(progress: LevelProgressEntity)
 
     /** Puzzles whose latest attempt was not clean, most recent first: material for mistakes review. */
     @Query(

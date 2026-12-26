@@ -1,5 +1,6 @@
 package com.chesstutor.app.board
 
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,6 +50,8 @@ data class BoardMarks(
     val lastMoveColor: Long? = null,
     /** A small round label on a square's corner, such as a move's quality ("??"). */
     val badge: SquareBadge? = null,
+    /** More labels, when several moves carry one. */
+    val badges: List<SquareBadge> = emptyList(),
     /** Moves queued while the other side thinks (D93, D94): their squares tinted until they play. */
     val premoves: List<Pair<Square, Square>> = emptyList(),
 )
@@ -95,6 +98,9 @@ data class BoardMotion(
     val isSliding: Boolean get() = slides.isNotEmpty() && slideProgress < 1f
 }
 
+/** Whether the full-size boards name every square (the player's setting). Thumbnails never do: a name there is too small to read. */
+val LocalSquareNames = compositionLocalOf { false }
+
 /**
  * The board renderer (plan section 4): squares, marks, coordinates and pieces in one
  * Canvas, in the player's [theme]. This is the static board; [BoardHost] adds input and
@@ -109,8 +115,9 @@ fun BoardView(
     showCoordinates: Boolean = true,
     showLegalDots: Boolean = true,
     marks: BoardMarks = BoardMarks(),
+    squareNames: Boolean = false,
 ) {
-    BoardCanvas(position, theme, modifier, whiteAtBottom, showCoordinates, showLegalDots, marks, BoardMotion())
+    BoardCanvas(position, theme, modifier, whiteAtBottom, showCoordinates, showLegalDots, marks, BoardMotion(), squareNames = squareNames)
 }
 
 @Composable
@@ -125,11 +132,14 @@ internal fun BoardCanvas(
     motion: BoardMotion,
     /** This side's pieces are drawn upside down, for a player sitting across the phone. */
     turned: PieceColor? = null,
+    /** Each square's name in its corner, in place of the letters and numbers along the edges. */
+    squareNames: Boolean = false,
 ) {
     val painters = rememberPiecePainters(theme.pieceSet)
     val textMeasurer = rememberTextMeasurer()
     val badgeStyle = CtType.Label
-    val badgeIcon = marks.badge?.icon?.let { rememberVectorPainter(it) }
+    val badges = listOfNotNull(marks.badge) + marks.badges
+    val badgeIcons = badges.map { badge -> badge.icon?.let { rememberVectorPainter(it) } }
     val coordinateStyle = CtType.Caption
     val description = boardDescription(position, whiteAtBottom)
     // In frosted glass the squares let a little of the glow through (D107).
@@ -146,14 +156,14 @@ internal fun BoardCanvas(
     ) {
         val cell = size.minDimension / 8f
         drawSquares(theme.colors, marks, whiteAtBottom, cell, squareAlpha)
-        if (theme.colors.sheen) drawSheen()
-        if (showCoordinates) drawCoordinates(theme.colors, whiteAtBottom, cell, textMeasurer, coordinateStyle)
+        if (squareNames) drawSquareNames(theme.colors, whiteAtBottom, cell, textMeasurer, coordinateStyle)
+        else if (showCoordinates) drawCoordinates(theme.colors, whiteAtBottom, cell, textMeasurer, coordinateStyle)
         if (showLegalDots) drawLegalTargets(position, marks.legalTargets, whiteAtBottom, cell)
         motion.dragged?.let { drawHoverOutline(it, whiteAtBottom, cell) }
-        drawPieces(position, painters, whiteAtBottom, cell, motion, turned)
+        drawPieces(position, painters, whiteAtBottom, cell, motion, turned, if (squareNames) NAMED_SCALE else 1f)
         marks.rings.forEach { drawRing(it, whiteAtBottom, cell) }
         marks.arrows.forEach { drawArrow(it, whiteAtBottom, cell) }
-        marks.badge?.let { drawBadge(it, whiteAtBottom, cell, textMeasurer, badgeStyle, badgeIcon) }
+        badges.forEachIndexed { i, badge -> drawBadge(badge, whiteAtBottom, cell, textMeasurer, badgeStyle, badgeIcons[i]) }
     }
 }
 
@@ -269,17 +279,6 @@ private fun DrawScope.drawHoverOutline(dragged: DraggedPiece, whiteAtBottom: Boo
     )
 }
 
-/** A soft light-to-shade diagonal that gives wood and stone a little depth. */
-private fun DrawScope.drawSheen() {
-    drawRect(
-        brush = Brush.linearGradient(
-            colors = listOf(Color.White.copy(alpha = 0.10f), Color.Transparent, Color.Black.copy(alpha = 0.06f)),
-            start = Offset.Zero,
-            end = Offset(size.width, size.height),
-        ),
-    )
-}
-
 private fun DrawScope.drawCoordinates(colors: BoardColors, whiteAtBottom: Boolean, cell: Float, textMeasurer: TextMeasurer, textStyle: TextStyle) {
     // Coordinates scale with the board rather than the type scale, so they always fit a square.
     val baseStyle = textStyle.copy(fontSize = (cell * 0.2f).toSp(), lineHeight = (cell * 0.24f).toSp(), fontWeight = FontWeight.Bold)
@@ -300,6 +299,16 @@ private fun DrawScope.drawCoordinates(colors: BoardColors, whiteAtBottom: Boolea
     }
 }
 
+/** Top left, where a piece covers least and a move's badge (top right) never sits. */
+private fun DrawScope.drawSquareNames(colors: BoardColors, whiteAtBottom: Boolean, cell: Float, textMeasurer: TextMeasurer, textStyle: TextStyle) {
+    val style = textStyle.copy(fontSize = (cell * 0.2f).toSp(), lineHeight = (cell * 0.21f).toSp(), fontWeight = FontWeight.Bold)
+    for (index in 0 until 64) {
+        val square = Square(index)
+        val ink = Color(if (square.isLightSquare) colors.coordinateOnLight else colors.coordinateOnDark)
+        drawText(textMeasurer.measure(square.algebraic, style), color = ink, topLeft = cellTopLeft(square, whiteAtBottom, cell) + Offset(cell * 0.04f, 0f))
+    }
+}
+
 private fun DrawScope.drawLegalTargets(position: Position, targets: Set<Square>, whiteAtBottom: Boolean, cell: Float) {
     val color = Color(BoardMarkColors.LEGAL_DOT)
     targets.forEach { square ->
@@ -315,15 +324,21 @@ private fun DrawScope.drawLegalTargets(position: Position, targets: Set<Square>,
 /** How much bigger a dragged piece is drawn. */
 private const val LIFT_SCALE = 1.25f
 
-private fun DrawScope.drawPiece(painter: Painter, topLeft: Offset, size: Float, alpha: Float = 1f, turned: Boolean = false) {
-    rotate(if (turned) 180f else 0f, pivot = topLeft + Offset(size / 2f, size / 2f)) {
-        translate(topLeft.x, topLeft.y) {
-            with(painter) { draw(Size(size, size), alpha = alpha) }
+/** How big a piece is drawn on a square that carries its name, so the name stays clear of it. */
+private const val NAMED_SCALE = 0.8f
+
+/** [fit] shrinks the piece about the centre of its square. */
+private fun DrawScope.drawPiece(painter: Painter, topLeft: Offset, size: Float, alpha: Float = 1f, turned: Boolean = false, fit: Float = 1f) {
+    scale(fit, pivot = topLeft + Offset(size / 2f, size / 2f)) {
+        rotate(if (turned) 180f else 0f, pivot = topLeft + Offset(size / 2f, size / 2f)) {
+            translate(topLeft.x, topLeft.y) {
+                with(painter) { draw(Size(size, size), alpha = alpha) }
+            }
         }
     }
 }
 
-private fun DrawScope.drawPieces(position: Position, painters: Map<Piece, Painter>, whiteAtBottom: Boolean, cell: Float, motion: BoardMotion, turned: PieceColor?) {
+private fun DrawScope.drawPieces(position: Position, painters: Map<Piece, Painter>, whiteAtBottom: Boolean, cell: Float, motion: BoardMotion, turned: PieceColor?, fit: Float) {
     val sliding = motion.isSliding
     // Squares whose piece is drawn by the motion layer instead of in place.
     val landing = if (sliding) motion.slides.map { it.to }.toSet() else emptySet()
@@ -332,7 +347,7 @@ private fun DrawScope.drawPieces(position: Position, painters: Map<Piece, Painte
         motion.captured?.let { (square, piece) ->
             // The captured piece is gone a little before the slide lands (180 of 220 ms).
             val fade = (motion.slideProgress * CtMotion.PIECE_SLIDE_MS / CtMotion.FADE_MS).coerceIn(0f, 1f)
-            painters[piece]?.let { drawPiece(it, cellTopLeft(square, whiteAtBottom, cell), cell, alpha = 1f - fade, turned = piece.color == turned) }
+            painters[piece]?.let { drawPiece(it, cellTopLeft(square, whiteAtBottom, cell), cell, alpha = 1f - fade, turned = piece.color == turned, fit = fit) }
         }
     }
     for (index in 0 until 64) {
@@ -345,14 +360,14 @@ private fun DrawScope.drawPieces(position: Position, painters: Map<Piece, Painte
         if (shake != null && shake.first == square) topLeft += Offset(shake.second * cell, 0f)
         // The dragged piece leaves a faint ghost on its square.
         val alpha = if (motion.dragged?.from == square) 0.3f else 1f
-        drawPiece(painter, topLeft, cell, alpha, turned = piece.color == turned)
+        drawPiece(painter, topLeft, cell, alpha, turned = piece.color == turned, fit = fit)
     }
     if (sliding) {
         motion.slides.forEach { slide ->
             val painter = painters[slide.piece] ?: return@forEach
             val start = cellTopLeft(slide.from, whiteAtBottom, cell)
             val end = cellTopLeft(slide.to, whiteAtBottom, cell)
-            drawPiece(painter, lerp(start, end, motion.slideProgress), cell, turned = slide.piece.color == turned)
+            drawPiece(painter, lerp(start, end, motion.slideProgress), cell, turned = slide.piece.color == turned, fit = fit)
         }
     }
     motion.dragged?.let { dragged ->

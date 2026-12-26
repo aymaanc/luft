@@ -1,5 +1,6 @@
 package com.chesstutor.app.feature.home
 
+import com.chesstutor.app.board.LocalSquareNames
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.Image
@@ -218,6 +219,7 @@ private fun EditorBoard(board: SetupBoard, theme: BoardTheme, onTap: (com.chesst
         showLegalDots = false,
         marks = BoardMarks(),
         motion = BoardMotion(),
+        squareNames = LocalSquareNames.current,
     )
 }
 

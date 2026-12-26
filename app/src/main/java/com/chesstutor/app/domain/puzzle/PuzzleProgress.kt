@@ -19,7 +19,7 @@ data class PuzzleProgress(
     fun afterFinish(puzzle: Puzzle, outcome: PuzzleOutcome): PuzzleProgress {
         val newStreak = if (outcome.clean) streak + 1 else 0
         return copy(
-            rating = PuzzleRating.update(rating, puzzle.rating, solved = outcome.clean),
+            rating = PuzzleRating.update(rating, puzzle.rating, solved = outcome.clean, k = PuzzleRating.stepFor(attempts)),
             seenIds = seenIds + puzzle.id,
             attempts = attempts + 1,
             solved = solved + if (outcome.solved) 1 else 0,

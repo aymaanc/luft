@@ -1,5 +1,7 @@
 package com.chesstutor.app.feature.home
 
+import com.chesstutor.app.data.model.GameRecord
+import com.chesstutor.app.domain.bot.AnyStrength
 import java.time.ZoneId
 import java.time.LocalDate
 import java.time.Instant
@@ -142,15 +144,77 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun quickMatchPlaysTheRecommendedBot() {
+    fun quickMatchFollowsTheResultsBetweenGamesOnly() {
         val vm = model()
-        test.backgroundScope.launch(dispatcher) { vm.home.collect {} }
         vm.setPlayerRating(800)
         test.runCurrent()
-        assertEquals("Wayne", vm.home.value.recommendation?.bot?.name)
+        assertEquals("a little below the player to begin", 700, vm.matchLevel.value)
         vm.quickMatch()
         test.runCurrent()
-        assertEquals("wayne", vm.game.value!!.setup.bot.id)
+        assertEquals(700, vm.game.value!!.setup.bot.rating)
+        fun result(id: String, at: Long, level: Int, result: String, moves: Int = 40) = GameRecord(
+            id = "bot_match_${level}_$id", dateMillis = at, botName = "Rival", botRating = level, result = result, pgn = "", moveCount = moves, userColor = "white", finalFen = "",
+        )
+        test.backgroundScope.launch(dispatcher) { games.saveGame(result("a", 1, 700, "1-0")) }
+        test.runCurrent()
+        assertEquals(750, vm.matchLevel.value)
+        assertEquals("the game on the board keeps its level", 700, vm.game.value!!.setup.bot.rating)
+        vm.rematch()
+        test.runCurrent()
+        assertEquals("the next one takes the new level", 750, vm.game.value!!.setup.bot.rating)
+
+        test.backgroundScope.launch(dispatcher) { games.saveGame(result("b", 2, 750, "0-1")) }
+        test.runCurrent()
+        assertEquals(700, vm.matchLevel.value)
+        vm.setMatchLocked(true)
+        test.runCurrent()
+        assertEquals("locked: as in the last game", 750, vm.matchLevel.value)
+        vm.setMatchLocked(false)
+        test.backgroundScope.launch(dispatcher) { games.saveGame(result("c", 3, 700, "0-1", moves = 4)) }
+        test.runCurrent()
+        assertEquals("a game given up at once says nothing", 700, vm.matchLevel.value)
+        vm.closeGame()
+    }
+
+    @Test
+    fun aGameAgainstTheComputerAtAnyStrengthCanBeResumed() {
+        val vm = model()
+        test.backgroundScope.launch(dispatcher) { vm.home.collect {} }
+        vm.start(AnyStrength.computer(1350), SideChoice.WHITE, GameRules())
+        test.runCurrent()
+        vm.game.value!!.play("e2e4")
+        test.advanceTimeBy(5_000)
+        test.runCurrent()
+        vm.closeGame()
+
+        // As after Android closed the app: a new view model reads the save.
+        val again = model()
+        test.backgroundScope.launch(dispatcher) { again.home.collect {} }
+        test.runCurrent()
+        assertEquals("Computer", again.home.value.resume?.bot?.name)
+        again.resume()
+        test.runCurrent()
+        assertEquals(1350, again.game.value!!.setup.bot.rating)
+        assertEquals(2, again.game.value!!.session.moves.size)
+        again.closeGame()
+    }
+
+    @Test
+    fun aMoveInHandIsNotSaved() {
+        val vm = model()
+        vm.start(BotRoster.byId("juno")!!, SideChoice.WHITE, GameRules())
+        test.runCurrent()
+        val game = vm.game.value!!
+        game.play("e2e4")
+        test.advanceTimeBy(5_000)
+        test.runCurrent()
+        game.setMoveChecks(confirm = true, guard = false)
+        val next = LegalMoveGenerator.generateLegalMoves(game.session.game.position).first().uci
+        game.play(next)
+        assertEquals(2, store.load()!!.moves.size)
+        game.confirmMove()
+        test.runCurrent()
+        assertEquals(3, store.load()!!.moves.size)
         vm.closeGame()
     }
 

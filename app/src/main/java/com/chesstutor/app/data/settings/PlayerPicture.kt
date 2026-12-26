@@ -18,9 +18,6 @@ sealed interface PlayerPicture {
     /** One of the bots' faces. */
     data class Face(val botId: String) : PlayerPicture
 
-    /** One of the coaches. */
-    data class Coach(val mascotId: String) : PlayerPicture
-
     /** A photo saved by [PlayerPhoto]; [version] changes with each one, so the screens reload it. */
     data class Photo(val version: Long) : PlayerPicture
 
@@ -29,19 +26,16 @@ sealed interface PlayerPicture {
         get() = when (this) {
             None -> ""
             is Face -> "$FACE$botId"
-            is Coach -> "$COACH$mascotId"
             is Photo -> "$PHOTO$version"
         }
 
     companion object {
         private const val FACE = "face:"
-        private const val COACH = "coach:"
         private const val PHOTO = "photo:"
 
         /** Anything unreadable falls back to the initial. */
         fun decode(value: String): PlayerPicture = when {
             value.startsWith(FACE) -> value.removePrefix(FACE).takeIf(String::isNotBlank)?.let(::Face) ?: None
-            value.startsWith(COACH) -> value.removePrefix(COACH).takeIf(String::isNotBlank)?.let(::Coach) ?: None
             value.startsWith(PHOTO) -> value.removePrefix(PHOTO).toLongOrNull()?.let(::Photo) ?: None
             else -> None
         }

@@ -87,5 +87,6 @@ fun LookBackBoard(
         showCoordinates = showCoordinates,
         showLegalDots = false,
         marks = BoardMarks(lastMove = look.pastMove),
+        squareNames = LocalSquareNames.current,
     )
 }

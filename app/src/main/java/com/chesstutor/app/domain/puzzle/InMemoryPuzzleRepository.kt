@@ -17,9 +17,7 @@ class InMemoryPuzzleRepository(
 ) : PuzzleRepository {
     private val mutex = Mutex()
     private val progress = MutableStateFlow<PuzzleProgress?>(null)
-    private val xp = MutableStateFlow(0)
     private val solvedTimes = MutableStateFlow<List<Long>>(emptyList())
-    private val levels = MutableStateFlow<Map<Int, LevelProgress>>(emptyMap())
     private val latestCleanById = LinkedHashMap<String, Boolean>()
     private val attempts = MutableStateFlow<List<PuzzleHistoryEntry>>(emptyList())
     val reports = mutableListOf<String>()
@@ -33,7 +31,6 @@ class InMemoryPuzzleRepository(
     override suspend fun recordAttempt(record: AttemptRecord): AttemptResult = mutex.withLock {
         val result = PuzzleBookkeeping.afterAttempt(current(record.puzzle.rating), record)
         progress.value = result.progress
-        xp.value += result.xpEarned
         if (record.outcome.solved) solvedTimes.value = solvedTimes.value + record.finishedAt
         latestCleanById.remove(record.puzzle.id)
         latestCleanById[record.puzzle.id] = record.outcome.clean
@@ -43,35 +40,22 @@ class InMemoryPuzzleRepository(
         result
     }
 
-    override suspend fun recordLevelRun(run: LevelRun, finishedAt: Long): LevelRunResult = mutex.withLock {
-        val before = levels.value
-        val result = PuzzleBookkeeping.afterLevelRun(run, before)
-        val old = before[run.level]
-        levels.value = before + (run.level to LevelProgress(
-            level = run.level,
-            bestScore = maxOf(old?.bestScore ?: 0, run.solvedWithoutReveal),
-            passed = old?.passed == true || run.passed,
-            plays = (old?.plays ?: 0) + 1,
-        ))
-        xp.value += result.bonusXp
-        result
+    override suspend fun startAt(rating: Int) = mutex.withLock {
+        val now = current(rating)
+        if (now.attempts == 0) progress.value = now.copy(rating = rating.coerceIn(PuzzleRating.MIN, PuzzleRating.MAX))
     }
 
     override fun stats(today: () -> LocalDate): Flow<PuzzleStats> =
-        combine(progress, xp, solvedTimes) { p, total, times ->
+        combine(progress, solvedTimes) { p, times ->
             val days = times.mapTo(HashSet()) { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
             PuzzleStats(
                 rating = p?.rating ?: PuzzleStats().rating,
-                totalXp = total,
-                playerLevel = PlayerLevel.fromXp(total),
                 solvedToday = today() in days,
                 cleanStreak = p?.streak ?: 0,
                 bestStreak = p?.bestStreak ?: 0,
                 solved = p?.solved ?: 0,
             )
         }
-
-    override fun levelProgress(): Flow<Map<Int, LevelProgress>> = levels.map { it }
 
     override suspend fun reportAnotherMove(puzzleId: String, fen: String, moveUci: String, note: String, at: Long) {
         mutex.withLock {

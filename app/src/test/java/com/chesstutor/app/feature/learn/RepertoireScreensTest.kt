@@ -17,7 +17,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.chesstutor.app.board.MoveEffects
 import com.chesstutor.app.data.settings.AppSettings
 import com.chesstutor.app.design.Appearance
-import com.chesstutor.app.design.AppTheme
 import com.chesstutor.app.design.CtBoardScreenTags
 import com.chesstutor.app.design.CtTheme
 import com.chesstutor.app.domain.learn.OpenLines
@@ -122,7 +121,7 @@ class RepertoireScreensTest {
     @Test
     fun thePageInTheDark() {
         compose.setContent {
-            CtTheme(theme = AppTheme.PARCHMENT, appearance = Appearance.DARK, reduceMotion = true) {
+            CtTheme(appearance = Appearance.DARK, reduceMotion = true) {
                 RepertoirePage(pageUi(), RepertoireActions(onBack = {}, onReview = {}, onLearn = {}, onTricky = {}, onPlayOut = {}))
             }
         }

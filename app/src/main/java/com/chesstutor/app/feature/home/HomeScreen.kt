@@ -1,5 +1,6 @@
 package com.chesstutor.app.feature.home
 
+import com.chesstutor.app.domain.bot.AnyStrength
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.StrokeCap
@@ -11,28 +12,20 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.Image
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
-import com.chesstutor.app.domain.bot.BotRoster
 import com.chesstutor.app.design.ctSheen
-import com.chesstutor.app.design.CtArtTile
-import com.chesstutor.app.design.CtScene
 import com.chesstutor.app.design.ctGloss
 import com.chesstutor.app.board.BoardPicture
 import com.chesstutor.app.design.ctEnter
 import com.chesstutor.app.design.CtTickMark
-import com.chesstutor.app.data.update.UpdateState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.semantics.semantics
 import com.chesstutor.app.design.CtGroupLabel
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.foundation.border
 import com.chesstutor.app.design.CtStreak
-import com.chesstutor.app.feature.update.UpdateIcon
 import com.chesstutor.app.design.CtPictureTile
 import com.chesstutor.app.design.CtFade
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -61,7 +54,6 @@ import com.chesstutor.app.design.CtHeroCard
 import com.chesstutor.app.design.CtListRow
 import com.chesstutor.app.design.CtScreenBackground
 import com.chesstutor.app.design.CtScreenTitle
-import com.chesstutor.app.design.CtSectionHeader
 import com.chesstutor.app.design.CtShapes
 import com.chesstutor.app.design.CtSpacing
 import com.chesstutor.app.design.CtType
@@ -97,8 +89,6 @@ data class HomeActions(
     val onPractiseTheme: (String) -> Unit = {},
     /** The Bots page: every bot, your own, build one, watch two (D42). */
     val onOpenBots: () -> Unit = {},
-    /** What's new, from the update icon beside the streak (D90). */
-    val onWhatsNew: () -> Unit = {},
     /** One saved game: its page and review (Your last game, D92). */
     val onOpenGame: (String) -> Unit = {},
 )
@@ -114,11 +104,9 @@ fun HomeScreen(
     home: HomeUiState,
     actions: HomeActions,
     modifier: Modifier = Modifier,
-    update: UpdateState = UpdateState.Idle,
 ) {
     if (needsWelcome(state.assessmentState)) {
         FirstRunScreen(
-            mascot = state.appSettings.mascot,
             pieceSet = state.appSettings.boardTheme.pieceSet,
             onName = actions.onName,
             onStartingLevel = actions.onStartingLevel,
@@ -127,7 +115,7 @@ fun HomeScreen(
         )
         return
     }
-    val name = greetingName(state.appSettings, state.linkedProfile?.username)
+    val name = greetingName(state.appSettings)
     CtScreenBackground(modifier) {
         Column(
             modifier = Modifier
@@ -137,7 +125,6 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(CtSpacing.lg),
         ) {
             CtScreenTitle(title = if (name != null) "Hi, $name" else "Ready to play?") {
-                UpdateIcon(update, actions.onWhatsNew)
                 CtStreak(home.dayStreak)
             }
             val gutter = Modifier.padding(horizontal = CtSpacing.gutter)
@@ -153,14 +140,14 @@ fun HomeScreen(
                     onClickLabel = "Open the daily puzzle",
                     trailing = if (home.dailySolved) { { CtTickMark() } } else null,
                 ) { BoardPicture(home.daily?.fen, boardTheme, whiteAtBottom = home.daily?.whiteAtBottom ?: true) }
-                val match = home.recommendation?.bot ?: BotRoster.closestTo(state.effectiveUserRating)
+                val match = AnyStrength.match(home.matchLevel)
                 CtPictureTile(
                     title = "Quick match",
-                    subtitle = "${match.name}, ${match.rating}",
+                    subtitle = "Rival, ${match.rating}",
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     fade = CtFade.Soft,
                     onClick = actions.onQuickMatch,
-                    onClickLabel = "Play ${match.name} now",
+                    onClickLabel = "Play a rival at your level, ${match.rating}",
                 ) { BotPicture(match.profile.face) }
             }
             if (state.engineStatus.isDegraded) {
@@ -194,14 +181,6 @@ fun HomeScreen(
     }
 }
 
-/** The coach's line when there is nothing to continue: a nudge to resume, then the recommendation. */
-internal fun coachLine(home: HomeUiState): String = when {
-    home.resume != null -> "Your game against ${home.resume.bot.name} is waiting. Shall we finish it?"
-    home.gamesPlayed == 0 -> "Fancy a game? Try a quick match, or pick a bot."
-    home.recommendation != null -> home.recommendation.reason
-    else -> "Fancy a game? I'll be cheering you on."
-}
-
 /** The one big card: finish your game, or pick up your next lesson, with a picture of the board. */
 @Composable
 private fun ContinueCard(state: AppUiState, home: HomeUiState, actions: HomeActions, modifier: Modifier) {
@@ -229,7 +208,7 @@ private fun ContinueCard(state: AppUiState, home: HomeUiState, actions: HomeActi
         else -> CtHeroCard(
             kicker = "Learn",
             title = "Keep learning",
-            detail = coachLine(home),
+            detail = "Lessons on openings, tactics and endgames",
             onClick = actions.onContinueLearning,
             onClickLabel = "Continue learning",
             modifier = modifier,

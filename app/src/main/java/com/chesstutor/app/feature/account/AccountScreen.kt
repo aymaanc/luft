@@ -9,21 +9,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import com.chesstutor.app.data.model.ImportDepth
-import com.chesstutor.app.data.model.RatingPlatform
 import com.chesstutor.app.design.CtScreenBackground
 import com.chesstutor.app.design.CtScreenTitle
 import com.chesstutor.app.design.CtSectionHeader
 import com.chesstutor.app.design.CtSpacing
 import com.chesstutor.app.design.CtStreak
 import com.chesstutor.app.domain.account.GameFilter
-import com.chesstutor.app.domain.account.RatingRank
 import com.chesstutor.app.domain.account.TimeClass
 import com.chesstutor.app.domain.puzzle.PuzzleStats
 import com.chesstutor.app.viewmodel.AppUiState
@@ -33,6 +27,7 @@ data class AccountActions(
     val onOpenGame: (gameId: String) -> Unit = {},
     /** Opens the games page, with [GameFilter] already set (from "See all" or from Stats). */
     val onOpenGames: (GameFilter) -> Unit = {},
+    val onAddGames: () -> Unit = {},
     /** A game rating opens Stats for its clock (D60). */
     val onOpenStats: (TimeClass) -> Unit = {},
     /** The puzzle rating opens Training (D60). */
@@ -43,21 +38,12 @@ data class AccountActions(
     val onOpenCourse: (courseId: String) -> Unit = {},
     /** Training: a theme row plays puzzles of that theme. */
     val onPracticeTheme: (theme: String) -> Unit = {},
-    val onLink: (RatingPlatform, String) -> Unit = { _, _ -> },
-    /** Settings > Linked account: which rating the app follows, and importing more of the history. */
-    val onImportMore: () -> Unit = {},
-    /** The Account tab came on screen: a chance for the automatic sync (throttled). */
-    val onShown: () -> Unit = {},
-    val onCancelImport: () -> Unit = {},
-    val onUnlink: () -> Unit = {},
-    val onImportDepth: (ImportDepth) -> Unit = {},
-    val onDismissLinkStatus: () -> Unit = {},
     val onOpenSettings: () -> Unit = {},
 )
 
 /**
- * The Account tab (plan section 6.4, D60): the player's earned piece, each rating with its icon,
- * the level, the latest games and the badges. There are no tabs: a game rating opens Stats for
+ * The Account tab (plan section 6.4, D60): the player, each rating with its icon and the latest
+ * games. There are no tabs: a game rating opens Stats for
  * its clock, the puzzle rating opens Training, and "See all" opens every game.
  */
 @Composable
@@ -69,13 +55,7 @@ fun AccountScreen(
     dayStreak: Int,
     actions: AccountActions,
     modifier: Modifier = Modifier,
-    overview: OverviewState = OverviewState(),
 ) {
-    var badgeId by rememberSaveable { mutableStateOf<String?>(null) }
-    var ranksOpen by rememberSaveable { mutableStateOf(false) }
-    val rank = RatingRank.of(state.effectiveUserRating)
-    LaunchedEffect(Unit) { actions.onShown() }
-
     CtScreenBackground(modifier) {
         Box(Modifier.fillMaxSize()) {
             LazyColumn(
@@ -89,7 +69,7 @@ fun AccountScreen(
                         SettingsButton(onClick = actions.onOpenSettings)
                     }
                 }
-                item(key = "hero") { AccountHero(state, rank, onOpenRanks = { ranksOpen = true }) }
+                item(key = "player") { PlayerRow(state, Modifier.padding(horizontal = CtSpacing.gutter, vertical = CtSpacing.md)) }
                 item(key = "numbers") {
                     Numbers(
                         state = state,
@@ -98,9 +78,6 @@ fun AccountScreen(
                         onOpenPuzzles = actions.onOpenTraining,
                         modifier = Modifier.padding(horizontal = CtSpacing.gutter),
                     )
-                }
-                if (showsLinkCard(state)) {
-                    item(key = "linked") { LinkAccountCard(state = state, actions = actions, modifier = Modifier.padding(start = CtSpacing.gutter, end = CtSpacing.gutter, top = CtSpacing.lg)) }
                 }
                 item(key = "games-header") {
                     CtSectionHeader(
@@ -111,7 +88,7 @@ fun AccountScreen(
                     )
                 }
                 if (games.games.isEmpty()) {
-                    item(key = "games-empty") { NoGames(loading = games.loading) }
+                    item(key = "games-empty") { NoGames(loading = games.loading, onAddGames = actions.onAddGames) }
                 } else {
                     items(games.games.take(RECENT_GAMES), key = { "recent-${it.id}" }) { game ->
                         GameListRow(
@@ -122,12 +99,7 @@ fun AccountScreen(
                         )
                     }
                 }
-                if (overview.badges.isNotEmpty()) {
-                    item(key = "badges") { BadgesRow(overview.badges, onOpen = { badgeId = it.id }, modifier = Modifier.padding(top = CtSpacing.sm)) }
-                }
             }
-            BadgeDialog(badge = overview.badges.firstOrNull { it.id == badgeId }, onDismiss = { badgeId = null })
-            RankDialog(visible = ranksOpen, rank = rank, onDismiss = { ranksOpen = false })
         }
     }
 }

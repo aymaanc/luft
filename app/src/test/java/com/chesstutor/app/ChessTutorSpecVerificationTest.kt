@@ -1,6 +1,6 @@
 package com.chesstutor.app
 
-import com.chesstutor.app.data.network.PgnMoves
+import com.chesstutor.app.data.pgn.PgnMoves
 import com.chesstutor.app.domain.ChessPosition
 import com.chesstutor.app.domain.ReviewItem
 import com.chesstutor.app.domain.ReviewScheduler

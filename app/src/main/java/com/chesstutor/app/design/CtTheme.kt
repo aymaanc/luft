@@ -92,7 +92,7 @@ class CtColorScheme(val palette: CtPalette, glass: Boolean = false) {
 }
 
 /** The current theme's colours. [CtTheme] provides it; the default is Parchment light. */
-val LocalCtColors = staticCompositionLocalOf { CtColorScheme(Palette.PARCHMENT_LIGHT) }
+val LocalCtColors = staticCompositionLocalOf { CtColorScheme(Palette.LIGHT) }
 
 /**
  * Colour roles of the current theme (decisions D36, D37). Screens use these, never raw colours.
@@ -249,7 +249,7 @@ class CtTypeScale(colors: CtColorScheme) {
     val button = inter(FontWeight.SemiBold, 16, 20, colors.onPrimary)
 }
 
-val LocalCtType = staticCompositionLocalOf { CtTypeScale(CtColorScheme(Palette.PARCHMENT_LIGHT)) }
+val LocalCtType = staticCompositionLocalOf { CtTypeScale(CtColorScheme(Palette.LIGHT)) }
 
 /**
  * The type scale. Every screen uses these styles instead of raw font sizes. Grotesk for
@@ -286,20 +286,19 @@ val LocalReduceMotion = compositionLocalOf { false }
 val LocalGlass = compositionLocalOf { false }
 
 /**
- * The app's theme: colour roles for [theme] in light or dark ([appearance] follows the phone
+ * The app's theme: colour roles in light or dark ([appearance] follows the phone
  * by default), the type scale, Material components in the same colours, and status bar icons
  * that stay readable on the background.
  */
 @Composable
 fun CtTheme(
-    theme: AppTheme = AppTheme.DEFAULT,
     appearance: Appearance = Appearance.DEFAULT,
     reduceMotion: Boolean = false,
     glass: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val dark = appearance.isDark(isSystemInDarkTheme())
-    val colors = remember(theme, dark, glass) { CtColorScheme(Palette.of(theme, dark), glass) }
+    val colors = remember(dark, glass) { CtColorScheme(Palette.of(dark), glass) }
     val type = remember(colors) { CtTypeScale(colors) }
     val view = LocalView.current
     if (!view.isInEditMode) {

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,10 +25,8 @@ import androidx.compose.ui.unit.dp
 import com.chesstutor.app.data.settings.PlayerPhoto
 import com.chesstutor.app.data.settings.PlayerPicture
 import com.chesstutor.app.design.CtColors
-import com.chesstutor.app.design.CtMascotArt
 import com.chesstutor.app.design.CtShapes
 import com.chesstutor.app.design.CtType
-import com.chesstutor.app.domain.Mascot
 import java.util.Locale
 
 /** The player's picture on a disc (D52); their initial, or a person, until they choose one. Decorative: the name sits beside it. */
@@ -43,7 +40,6 @@ fun PlayerAvatar(picture: PlayerPicture, name: String, modifier: Modifier = Modi
             is PlayerPicture.Face -> botArt(picture.botId)?.let {
                 Image(painterResource(it), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } ?: Initial(name, size)
-            is PlayerPicture.Coach -> CtMascotArt(mascot = Mascot.fromId(picture.mascotId), height = size * 0.86f, modifier = Modifier.size(size * 0.86f))
             is PlayerPicture.Photo -> {
                 val context = LocalContext.current
                 val photo by produceState<ImageBitmap?>(null, picture.version) { value = PlayerPhoto.load(context)?.asImageBitmap() }

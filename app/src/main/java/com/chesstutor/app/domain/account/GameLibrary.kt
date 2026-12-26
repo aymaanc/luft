@@ -45,6 +45,7 @@ val GameSource.label: String
         GameSource.ARENA -> "This app"
         GameSource.CHESS_COM -> "Chess.com"
         GameSource.LICHESS -> "Lichess"
+        GameSource.IMPORTED -> "Added from PGN"
     }
 
 /** A saved game with what the games list needs worked out once (plan section 6.4). */

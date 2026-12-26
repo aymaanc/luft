@@ -5,9 +5,7 @@ import com.chesstutor.app.core.Square
 import com.chesstutor.app.domain.puzzle.InMemoryPuzzleRepository
 import com.chesstutor.app.domain.puzzle.Puzzle
 import com.chesstutor.app.domain.puzzle.PuzzleMode
-import com.chesstutor.app.domain.puzzle.XpRules
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -35,8 +33,8 @@ class PuzzlePlayerTest {
     private fun TestScope.player(spec: PuzzleRunSpec, repository: InMemoryPuzzleRepository = InMemoryPuzzleRepository()) =
         PuzzlePlayer(spec, repository, backgroundScope, clock = { testScheduler.currentTime }, timing = timing)
 
-    private fun levelSpec(count: Int = 5) = PuzzleRunSpec(
-        mode = PuzzleMode.LEVEL, title = "Level 1", level = 1, plannedCount = count,
+    private fun fiveSpec(count: Int = 5) = PuzzleRunSpec(
+        mode = PuzzleMode.THEME, title = "Mates", plannedCount = count,
         nextPuzzle = { index, _ -> if (index < count) fools("f$index") else null },
     )
 
@@ -58,9 +56,9 @@ class PuzzlePlayerTest {
     }
 
     @Test
-    fun aLevelOfFiveIsPassedWithFourSolvedAndEarnsTheBonus() = runTest {
+    fun aRunOfFiveEndsWithItsScore() = runTest {
         val repository = InMemoryPuzzleRepository()
-        val p = player(levelSpec(), repository)
+        val p = player(fiveSpec(), repository)
         p.start()
         repeat(5) { i ->
             ready(p)
@@ -73,14 +71,13 @@ class PuzzlePlayerTest {
         val s = p.state.value
         assertEquals(PlayerPhase.FINISHED, s.phase)
         assertEquals(4, s.solvedCount)
-        assertEquals(true, s.levelPassed)
-        assertEquals(XpRules.LEVEL_PASSED, s.levelResult?.bonusXp)
-        assertTrue(repository.levelProgress().first().getValue(1).passed)
+        assertEquals(5, s.results.size)
+        assertEquals(5, repository.loadProgress(400).attempts)
     }
 
     @Test
-    fun solvingShowsThemesRatingAndXp() = runTest {
-        val p = player(levelSpec())
+    fun solvingShowsThemesAndRating() = runTest {
+        val p = player(fiveSpec())
         p.start()
         ready(p)
         advanceTimeBy(5_000)
@@ -90,13 +87,12 @@ class PuzzlePlayerTest {
         assertEquals(PlayerPhase.SOLVED, s.phase)
         assertEquals(listOf("Mate in 1"), s.revealedThemes)
         assertTrue(s.elapsedMs >= 5_000)
-        assertEquals("10 base + 5 for a fast solve", 15, s.xpEarned)
         assertNotNull(s.rating)
     }
 
     @Test
     fun hintsShowThePieceThenAnArrow() = runTest {
-        val p = player(levelSpec())
+        val p = player(fiveSpec())
         p.start()
         ready(p)
         p.hint()
@@ -108,7 +104,7 @@ class PuzzlePlayerTest {
 
     @Test
     fun aWrongMoveFlashesItsSquareThenClears() = runTest {
-        val p = player(levelSpec())
+        val p = player(fiveSpec())
         p.start()
         ready(p)
         p.play("a7a6")
@@ -159,7 +155,7 @@ class PuzzlePlayerTest {
     @Test
     fun reportingAnotherMoveIsSavedOnce() = runTest {
         val repository = InMemoryPuzzleRepository()
-        val p = player(levelSpec(), repository)
+        val p = player(fiveSpec(), repository)
         p.start()
         ready(p)
         p.play("a7a6")
@@ -175,6 +171,21 @@ class PuzzlePlayerTest {
         assertEquals("0:00", formatElapsed(400))
         assertEquals("0:07", formatElapsed(7_900))
         assertEquals("1:23", formatElapsed(83_000))
+    }
+
+    @Test
+    fun practiseGoesOnUntilThePlayerLeaves() = runTest {
+        val p = player(PuzzleRunSpec(PuzzleMode.PRACTISE, "Practise", nextPuzzle = { index, _ -> fools("m$index") }))
+        p.start()
+        repeat(12) {
+            ready(p)
+            p.play("d8h4")
+            settle()
+            assertFalse(p.state.value.isLastOfRun)
+            p.next()
+        }
+        ready(p)
+        assertEquals(12, p.state.value.solvedCount)
     }
 
     @Test

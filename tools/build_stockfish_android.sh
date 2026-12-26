@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds Stockfish for Android with its neural network embedded, and installs it as
-# app/src/main/jniLibs/<abi>/libstockfish.so.
+# app/src/full/jniLibs/<abi>/libstockfish.so.
 #
 # - Official Stockfish source, pinned to a release tag AND its exact commit.
 # - The network is downloaded by Stockfish's own build and checked against its SHA-256.
@@ -90,7 +90,7 @@ if [ "${1:-}" = "--verify" ]; then
   exit $?
 fi
 
-OUT_DIR="${1:-app/src/main/jniLibs}"
+OUT_DIR="${1:-app/src/full/jniLibs}"
 INFO_FILE="${2:-stockfish-build/STOCKFISH_BUILD.txt}"
 
 NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-}}"
@@ -126,6 +126,22 @@ NET_FILE="$(ls "$SRC"/nn-*.nnue | head -n1)"
 NET_BYTES="$(stat -c %s "$NET_FILE")"
 echo "Network: $(basename "$NET_FILE") ($((NET_BYTES / 1024 / 1024)) MB)"
 
+# The universal build embeds the network with #embed, for which the NDK's clang needs over 4 GB of
+# memory. The assembler copies the same bytes straight from disk. Only how the bytes get into the
+# binary changes; the engine's code does not.
+grep -q '#embed EvalFileDefaultName' "$SRC/universal/nnue_embed.cpp" \
+  || { echo "error: nnue_embed.cpp has changed; check the .incbin replacement" >&2; exit 1; }
+cat > "$SRC/universal/nnue_embed.cpp" <<EOF
+__asm__(
+    ".section .rodata\n"
+    ".global gEmbeddedNNUEData\n.type gEmbeddedNNUEData, %object\n.balign 64\n"
+    "gEmbeddedNNUEData:\n.incbin \"$NET_FILE\"\n.Lnnue_end:\n"
+    ".size gEmbeddedNNUEData, .Lnnue_end - gEmbeddedNNUEData\n"
+    ".global gEmbeddedNNUESize\n.type gEmbeddedNNUESize, %object\n.balign 4\n"
+    "gEmbeddedNNUESize:\n.int .Lnnue_end - gEmbeddedNNUEData\n.size gEmbeddedNNUESize, 4\n"
+    ".previous\n");
+EOF
+
 build_abi() {
   local abi="$1" arch triple
   case "$abi" in
@@ -146,7 +162,7 @@ build_abi() {
       | "${triple}${ANDROID_API}-clang" -x c -fno-emulated-tls -c - -o "$tls_align"
   fi
   make -C "$SRC" objclean
-  make -C "$SRC" -j"$(nproc)" build \
+  make -C "$SRC" -j"${JOBS:-$(nproc)}" build \
     ARCH="$arch" COMP=ndk \
     COMPCXX="${triple}${ANDROID_API}-clang++" \
     EXTRALDFLAGS="-Wl,-z,max-page-size=$PAGE_SIZE -Wl,-z,common-page-size=$PAGE_SIZE $tls_align"

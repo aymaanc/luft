@@ -1,5 +1,20 @@
 package com.chesstutor.app.feature.play
 
+import com.chesstutor.app.domain.account.ReviewCommentary
+import com.chesstutor.app.domain.account.MoveInsights
+import com.chesstutor.app.domain.account.MoveInsight
+import com.chesstutor.app.domain.account.MoveComment
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import com.chesstutor.app.domain.opening.OpeningGuide
+import com.chesstutor.app.domain.opening.GuideStep
+import com.chesstutor.app.domain.account.PlyEval
+import com.chesstutor.app.domain.account.MoveQuality
+import com.chesstutor.app.domain.account.LiveGrader
+import com.chesstutor.app.domain.account.GameReviewer
+import com.chesstutor.app.domain.account.ExploreJudge
 import com.chesstutor.app.board.BoardArrow
 import com.chesstutor.app.board.BoardFeedback
 import com.chesstutor.app.board.BoardSound
@@ -18,10 +33,7 @@ import com.chesstutor.app.data.model.GameRecord
 import com.chesstutor.app.data.repository.GameRepository
 import com.chesstutor.app.domain.PgnFormatter
 import com.chesstutor.app.domain.bot.BotBrain
-import com.chesstutor.app.domain.bot.BotChat
 import com.chesstutor.app.domain.bot.BotProfile
-import com.chesstutor.app.domain.bot.ChatEvent
-import com.chesstutor.app.domain.bot.ChatLevel
 import com.chesstutor.app.domain.bot.BotResign
 import com.chesstutor.app.domain.bot.BotStrengthModel
 import com.chesstutor.app.domain.game.GameEnd
@@ -46,9 +58,6 @@ import java.util.Date
 import kotlin.random.Random
 
 enum class GamePhase { STARTING, PLAYER_TURN, BOT_TURN, OVER, /** Opening Battle drill: the line is finished. */ DRILL_DONE }
-
-/** Something a bot says (review R6); [speaker] is the side of the bot talking. */
-data class ChatLine(val id: Int, val text: String, val speaker: PieceColor)
 
 /** A sound for the screen to play once; [id] changes with every new event. */
 data class GameSoundEvent(val id: Int, val feedback: BoardFeedback)
@@ -77,21 +86,36 @@ data class BotGameState(
     val battleTitle: String? = null,
     val drillMistakes: Int = 0,
     val drillMessage: String? = null,
-    /** What the bots are saying, at most one line a side (both talk when watching). */
-    val chats: List<ChatLine> = emptyList(),
     /** Watch mode only: the game is held. */
     val paused: Boolean = false,
+    /** Live icons: the grade of each move judged so far, by ply; empty while they are off. */
+    val grades: Map<Int, MoveQuality> = emptyMap(),
+    /** Each judged move in words, by ply, giving nothing away; null while explanations are off. */
+    val reasons: Map<Int, MoveComment>? = null,
+    /** The opening overlay's word on this position, or null while it is off. */
+    val guide: GuideStep? = null,
+    /** The player's move on the board that is not played yet: it is being checked, or waits for an answer. */
+    val pending: MoveCheck? = null,
 ) {
     val playerWon: Boolean get() = result?.winner == setup.playerColor
+    /** The held move waits for the player: play it or put it back. */
+    val awaitsAnswer: Boolean get() = pending == MoveCheck.CONFIRM || pending == MoveCheck.BLUNDER
     val isWatch: Boolean get() = setup.watch != null
     val botColor: PieceColor get() = setup.playerColor.opposite()
-    /** The latest line said. */
-    val chat: ChatLine? get() = chats.lastOrNull()
-    fun chatOf(speaker: PieceColor): ChatLine? = chats.firstOrNull { it.speaker == speaker }
+}
+
+/** Why a move is held before it counts (settings "Confirm each move" and "Warn before a blunder"). */
+enum class MoveCheck {
+    /** The engine has a short look at it. */
+    CHECKING,
+    /** The player asked to confirm every move. */
+    CONFIRM,
+    /** It looks like a blunder. */
+    BLUNDER,
 }
 
 /** Pauses and clock ticks (shortened in tests). */
-data class GameTiming(val tickMs: Long = 100, val hintMovetimeMs: Int = 800, val evalMovetimeMs: Int = 400, val chatMs: Long = 5_000)
+data class GameTiming(val tickMs: Long = 100, val hintMovetimeMs: Int = 800, val evalMovetimeMs: Int = 400, val gradeMovetimeMs: Int = 600)
 
 /**
  * One game against a bot (plan 6.1, step 3C): whose turn it is, the bot's moves through
@@ -113,8 +137,8 @@ class BotGame(
     /** Set for an Opening Battle (step 3E); its book replaces the bot's own repertoire. */
     val battle: BattleChoice? = null,
     private val random: Random = Random.Default,
-    /** How chatty the bots are; read at every line, so the setting applies at once. */
-    private val chatLevel: () -> ChatLevel = { ChatLevel.SOME },
+    /** Where the opening overlay reads its lines; null does it in place (tests). */
+    private val background: CoroutineDispatcher? = null,
 ) {
     val session = PlaySession(Position.fromFen(setup.startFen), setOf(setup.playerColor), ::onPlayerMoved)
 
@@ -134,13 +158,21 @@ class BotGame(
     /** Watch mode: the second bot's book and evaluations. */
     private var watchRepertoire: Repertoire = Repertoire.NONE
     private val watchEvals = mutableListOf<Int>()
-    /** The bot's view after the player's previous move, to notice a blunder. */
-    private var lastBotEval: Int? = null
-    private var lastChatPly = -10
-    private var chatId = 0
     private var paused = false
     private var botJob: Job? = null
     private var evalJob: Job? = null
+    private val grader = LiveGrader()
+    private var liveGrades = false
+    private var liveReasons = false
+    private val insights = MoveInsights(engine)
+    private val found = HashMap<Int, MoveInsight?>()
+    private var bookPlies = 0
+    private var guideOpenings: Set<String>? = null
+    private var guide: OpeningGuide? = null
+    private var guideJob: Job? = null
+    private var confirmMoves = false
+    private var blunderGuard = false
+    private var checkJob: Job? = null
     private var ticker: Job? = null
     private var turnStartedAt = 0L
     private var soundId = 0
@@ -150,6 +182,7 @@ class BotGame(
         scope.launch {
             if (standardStart) {
                 tree = runCatching { openings() }.getOrDefault(OpeningTree.EMPTY)
+                refreshGuide()
                 repertoire = Repertoire.of(tree, setup.bot.whiteOpenings, setup.bot.blackOpenings)
                 setup.watch?.let { watchRepertoire = Repertoire.of(tree, it.whiteOpenings, it.blackOpenings) }
                 battle?.let { choice ->
@@ -167,11 +200,6 @@ class BotGame(
             turnStartedAt = clock()
             if (setup.rules.timeControl.initialMs != null) startTicker()
             if (!checkGameOver()) {
-                if (resumeMoves.isEmpty()) {
-                    // Watching, the side to move greets first and the other answers after its move.
-                    val greeter = if (setup.watch != null) session.game.position.sideToMove else state.value.botColor
-                    say(ChatEvent.GREETING, profileOf(greeter), greeter)
-                }
                 nextTurn()
             }
         }
@@ -205,20 +233,72 @@ class BotGame(
             }
             mutableState.update { it.copy(drillMessage = null) }
         }
-        val (capture, check) = lastMoveFacts()
-        when {
-            check -> say(ChatEvent.PLAYER_CHECKS, setup.bot, state.value.botColor)
-            capture -> say(ChatEvent.PLAYER_CAPTURES, setup.bot, state.value.botColor)
+        if (!isDrill && (confirmMoves || guardNow)) hold() else afterMove(setup.playerColor)
+    }
+
+    // ------------------------------------------------------------------ held moves
+
+    /** The blunder guard, while there is time for it. */
+    private val guardNow: Boolean get() = blunderGuard && !isDrill && (remainingFor(setup.playerColor) ?: Long.MAX_VALUE) >= SHORT_CLOCK_MS
+
+    /** Holds the player's move before it counts: [confirm] every move, or [guard] against blunders only. */
+    fun setMoveChecks(confirm: Boolean, guard: Boolean) {
+        confirmMoves = confirm
+        val turnedOn = guard && !blunderGuard
+        blunderGuard = guard
+        // The guard compares with the position before the move, which is searched while the player thinks.
+        if (turnedOn && state.value.phase == GamePhase.PLAYER_TURN && state.value.pending == null && setup.watch == null) refreshEval()
+    }
+
+    /** The side whose time runs: a held move has not been played yet. */
+    private val turn: PieceColor get() = if (state.value.pending != null) setup.playerColor else session.game.position.sideToMove
+
+    /** The game's moves without a held one, for saving. */
+    val playedMoves: List<String> get() = session.moves.map { it.uci }.let { if (state.value.pending != null) it.dropLast(1) else it }
+
+    private fun hold() {
+        val guard = guardNow
+        session.open = false
+        mutableState.update { it.copy(pending = if (guard) MoveCheck.CHECKING else MoveCheck.CONFIRM, canTakeBack = false) }
+        if (!guard) return
+        val began = clock()
+        checkJob = scope.launch {
+            val blunder = looksLikeBlunder()
+            // The wait was the app's, not the player's.
+            turnStartedAt += clock() - began
+            when {
+                blunder -> mutableState.update { it.copy(pending = MoveCheck.BLUNDER) }
+                confirmMoves -> mutableState.update { it.copy(pending = MoveCheck.CONFIRM) }
+                else -> letThrough()
+            }
         }
+    }
+
+    /** False as well when the engine is not ready in time: a slow phone must not hold up the game. */
+    private suspend fun looksLikeBlunder(): Boolean = withTimeoutOrNull(GUARD_LIMIT_MS) {
+        val ply = session.moves.size
+        evalJob?.join()
+        if (!grader.has(ply - 1) || lookAt(ply) == null) return@withTimeoutOrNull false
+        grader.grade(ply, session.positions, session.moves.map { it.uci }, bookPlies) == MoveQuality.BLUNDER
+    } ?: false
+
+    private fun letThrough() {
+        mutableState.update { it.copy(pending = null) }
         afterMove(setup.playerColor)
     }
 
-    /** Whether the last move took a piece, and whether it gives check. */
-    private fun lastMoveFacts(): Pair<Boolean, Boolean> {
-        val board = session.state.value
-        val before = board.previous?.squares?.count { it != null } ?: return false to false
-        val after = board.position.squares.count { it != null }
-        return (after < before) to LegalMoveGenerator.isKingInCheck(board.position, board.position.sideToMove)
+    /** Plays the held move. */
+    fun confirmMove() {
+        if (state.value.awaitsAnswer) letThrough()
+    }
+
+    /** Puts the held move back; nothing was played, so it is not a takeback. */
+    fun withdrawMove() {
+        if (!state.value.awaitsAnswer) return
+        session.undo(1)
+        forgetAfter(session.moves.size)
+        mutableState.update { it.copy(pending = null, canTakeBack = canTakeBack(playerToMove = true)) }
+        session.open = true
     }
 
     /** A drill move off the line is taken back, and the book move is shown. */
@@ -240,22 +320,14 @@ class BotGame(
     private suspend fun moveFor(profile: BotProfile, color: PieceColor, book: Repertoire, evals: MutableList<Int>) {
         val position = session.game.position
         val began = clock()
+        gradeSoFar(color)
         val clockMs = remainingFor(color)
         val bookDepth = if (plan != null) Int.MAX_VALUE else BotStrengthModel.bookDepth(profile.rating)
         val decision = brain.decide(
             position, session.moves.size, profile, book, clockMs, bookDepth,
             history = session.positions, fromStandardStart = standardStart,
         ) ?: return
-        var playerBlundered = false
-        decision.evalForBot?.let { eval ->
-            evals += eval
-            if (setup.watch == null) {
-                // A big jump in the bot's favour right after the player's move: the player slipped.
-                val before = lastBotEval
-                playerBlundered = before != null && eval - before >= BLUNDER_JUMP && eval >= BLUNDER_FLOOR
-                lastBotEval = eval
-            }
-        }
+        decision.evalForBot?.let { evals += it }
         if (BotResign.shouldResign(profile, evals)) {
             finish(GameResult(color.opposite(), GameEnd.RESIGNATION))
             return
@@ -264,16 +336,6 @@ class BotGame(
         if (wait > 0) delay(wait)
         val legal = LegalMoveGenerator.generateLegalMoves(position).firstOrNull { it.uci == decision.uci } ?: return
         sound(session.play(legal))
-        val (capture, check) = lastMoveFacts()
-        // Watching, the bot on the receiving end answers half the time, so both bots talk.
-        val answer = setup.watch != null && random.nextBoolean()
-        val speaker = if (answer) color.opposite() else color
-        when {
-            setup.watch != null && resumeMoves.isEmpty() && session.moves.size == 1 -> say(ChatEvent.GREETING, profileOf(color.opposite()), color.opposite())
-            playerBlundered -> say(ChatEvent.PLAYER_BLUNDER, profile, color)
-            check -> say(if (answer) ChatEvent.PLAYER_CHECKS else ChatEvent.BOT_CHECKS, profileOf(speaker), speaker)
-            capture -> say(if (answer) ChatEvent.PLAYER_CAPTURES else ChatEvent.BOT_CAPTURES, profileOf(speaker), speaker)
-        }
         afterMove(color)
     }
 
@@ -312,9 +374,9 @@ class BotGame(
         botJob?.cancel()
         session.undo(plies)
         botEvals.clear()
-        lastBotEval = null
+        forgetAfter(session.moves.size)
+        publishGrades()
         mutableState.update { it.copy(takebacksUsed = it.takebacksUsed + 1, hint = null) }
-        say(ChatEvent.TAKEBACK, setup.bot, state.value.botColor)
         updateOpening()
         turnStartedAt = clock()
         nextTurn()
@@ -322,7 +384,7 @@ class BotGame(
 
     fun hint() {
         val current = state.value
-        if (!setup.rules.hints || current.phase != GamePhase.PLAYER_TURN) return
+        if (!setup.rules.hints || current.phase != GamePhase.PLAYER_TURN || current.pending != null) return
         if (isDrill) {
             // In a drill the hint is the book move, not the engine's.
             val position = session.game.position
@@ -345,11 +407,6 @@ class BotGame(
         finish(GameResult(state.value.botColor, GameEnd.RESIGNATION))
     }
 
-    /** Closes the bots' chat lines early (a tap on a bubble). */
-    fun dismissChat() {
-        mutableState.update { it.copy(chats = emptyList()) }
-    }
-
     /** Watch mode: holds the game, or lets it go on. */
     fun togglePause() {
         if (setup.watch == null || state.value.phase == GamePhase.OVER) return
@@ -363,6 +420,8 @@ class BotGame(
         botJob?.cancel()
         ticker?.cancel()
         evalJob?.cancel()
+        guideJob?.cancel()
+        checkJob?.cancel()
     }
 
     // ------------------------------------------------------------------ rules
@@ -394,31 +453,25 @@ class BotGame(
 
     private fun finish(result: GameResult) {
         if (state.value.phase == GamePhase.OVER) return
+        val toMove = turn
+        checkJob?.cancel()
+        // Resigned or out of time while a move was held: it was never played.
+        if (state.value.pending != null) session.undo(1)
         botJob?.cancel()
         ticker?.cancel()
         evalJob?.cancel()
         session.open = false
+        gradeLastMove()
         // The turn in progress still costs time, so the final clocks are what was left.
-        if (result.end != GameEnd.TIMEOUT) chargeClock(session.game.position.sideToMove, withIncrement = false)
+        if (result.end != GameEnd.TIMEOUT) chargeClock(toMove, withIncrement = false)
         val win = result.winner == setup.playerColor
         val feedback = when {
             result.winner == null -> BoardFeedback(BoardSound.MOVE, HapticPattern.TICK)
             win -> BoardFeedback(BoardSound.WIN, HapticPattern.LONG)
             else -> BoardFeedback(BoardSound.LOSE, HapticPattern.DOUBLE)
         }
-        mutableState.update { it.copy(phase = GamePhase.OVER, result = result, hint = null, canTakeBack = false) }
+        mutableState.update { it.copy(phase = GamePhase.OVER, result = result, hint = null, canTakeBack = false, pending = null) }
         sound(feedback)
-        val botColor = state.value.botColor
-        val watch = setup.watch
-        when {
-            result.winner == null -> say(ChatEvent.DRAW, setup.bot, botColor)
-            watch != null -> {
-                val winner = if (result.winner == botColor) setup.bot else watch
-                say(ChatEvent.BOT_WINS, winner, result.winner)
-            }
-            result.winner == botColor -> say(ChatEvent.BOT_WINS, setup.bot, botColor)
-            else -> say(ChatEvent.PLAYER_WINS, setup.bot, botColor)
-        }
         // Drills are practice and watched games are not the player's: neither goes in the games list.
         if (isDrill || setup.watch != null) return
         scope.launch {
@@ -449,7 +502,7 @@ class BotGame(
                 blackElo = if (playerWhite) bot.rating else null,
                 result = result.pgn,
                 date = Date(startedAt),
-                event = "Chess Tutor: vs ${bot.name}",
+                event = "Luft: vs ${bot.name}",
                 startFen = setup.startFen,
             ),
             moveCount = session.moves.size,
@@ -467,7 +520,7 @@ class BotGame(
         ticker = scope.launch {
             while (isActive) {
                 delay(timing.tickMs)
-                val side = session.game.position.sideToMove
+                val side = turn
                 val left = remainingFor(side) ?: return@launch
                 if (left <= 0) {
                     flag(side)
@@ -481,7 +534,7 @@ class BotGame(
     /** Time left for [side] right now, counting the turn in progress. */
     private fun remainingFor(side: PieceColor): Long? {
         val stored = (if (side == PieceColor.WHITE) state.value.whiteMs else state.value.blackMs) ?: return null
-        val running = state.value.phase != GamePhase.OVER && session.game.position.sideToMove == side
+        val running = state.value.phase != GamePhase.OVER && turn == side
         return if (running) stored - (clock() - turnStartedAt) else stored
     }
 
@@ -523,53 +576,157 @@ class BotGame(
             return
         }
         val match = tree.match(session.moves.map { it.uci })
+        bookPlies = match.bookPlies
+        updateGuide()
         mutableState.update { it.copy(opening = match.opening?.name, inBook = match.leftBookAt == null) }
     }
 
     private fun refreshEval() {
-        if (!setup.rules.evalBar) return
         evalJob?.cancel()
+        if (!setup.rules.evalBar && !liveGrades && !liveReasons && !blunderGuard) return
         val fen = session.game.position.toFen()
         evalJob = scope.launch {
+            // Grading looks at this position anyway, so the bar shares its search.
+            if (gradesNow || (blunderGuard && !isDrill)) {
+                val ply = session.moves.size
+                // Switched on in the middle of a game, the last two moves are explained at once.
+                if (liveReasons) for (earlier in maxOf(0, ply - 2) until ply) lookAt(earlier)
+                val seen = lookAt(ply)
+                publishGrades()
+                if (setup.rules.evalBar && seen != null) mutableState.update { it.copy(evalCp = seen.centipawns, evalMate = seen.mate) }
+                if (liveReasons) lookDeeper(ply)
+                if (seen != null || !setup.rules.evalBar) return@launch
+            }
             val eval = runCatching { engine.evaluate(fen, timing.evalMovetimeMs) }.getOrNull() ?: return@launch
             mutableState.update { it.copy(evalCp = eval.centipawns, evalMate = eval.mateInMoves) }
         }
     }
 
-    /**
-     * A line from [profile] about [event], if the chat setting and a little chance allow. Lines
-     * during play are spaced at least two plies apart and fade after a few seconds.
-     */
-    private fun say(event: ChatEvent, profile: BotProfile, speaker: PieceColor) {
-        if (isDrill || !BotChat.shouldSpeak(event, chatLevel(), random)) return
-        val plies = session.moves.size
-        val ending = event == ChatEvent.BOT_WINS || event == ChatEvent.PLAYER_WINS || event == ChatEvent.DRAW
-        if (!ending && event != ChatEvent.GREETING && event != ChatEvent.PLAYER_BLUNDER && plies - lastChatPly < 2) return
-        val line = BotChat.lineFor(profile.id, profile.style, event, random) ?: return
-        // Watching, a bot talks to the other bot by name, not to the player.
-        val text = if (setup.watch == null) line else BotChat.addressed(line, profileOf(speaker.opposite()).name, always = event == ChatEvent.GREETING)
-        lastChatPly = plies
-        val id = ++chatId
-        mutableState.update { s -> s.copy(chats = s.chats.filter { it.speaker != speaker } + ChatLine(id, text, speaker)) }
-        // The result's line stays; the others fade after a few seconds.
-        if (ending) return
-        scope.launch {
-            delay(timing.chatMs)
-            mutableState.update { s -> s.copy(chats = s.chats.filter { it.id != id }) }
+    // ------------------------------------------------------------------ live icons
+
+    /** A drill already says when a move is off the line. */
+    private val gradesNow: Boolean get() = (liveGrades || liveReasons) && !isDrill
+
+    /** Turns the live icons and the explanations ([reasons]) on or off, also in the middle of a game. */
+    fun setLiveGrades(on: Boolean, reasons: Boolean = false) {
+        if (on == liveGrades && reasons == liveReasons) return
+        liveGrades = on
+        liveReasons = reasons
+        publishGrades()
+        if (gradesNow && state.value.phase == GamePhase.PLAYER_TURN && setup.watch == null) refreshEval()
+    }
+
+    /** Grades the moves up to this position before the bot of [color] starts to think; skipped when its clock is short. */
+    private suspend fun gradeSoFar(color: PieceColor) {
+        if (!gradesNow || (remainingFor(color) ?: Long.MAX_VALUE) < SHORT_CLOCK_MS) return
+        // A quick reply can arrive while the position before it is still being searched.
+        evalJob?.join()
+        val ply = session.moves.size
+        if (ply > 0) lookAt(ply - 1)
+        lookAt(ply)
+        publishGrades()
+    }
+
+    /** The engine's view of the position at [ply], searched once; null if the engine did not answer or the move was taken back. */
+    private suspend fun lookAt(ply: Int): PlyEval? {
+        grader.eval(ply)?.let { return it }
+        val position = session.positions.getOrNull(ply) ?: return null
+        val eval = GameReviewer.terminalEval(ply, position)
+            ?: runCatching { engine.analyseWithin(position.toFen(), lines = 2, depth = GRADE_DEPTH, movetimeMs = timing.gradeMovetimeMs) }
+                .onFailure { if (it is CancellationException) throw it }.getOrNull()
+                ?.let { ExploreJudge.evalOf(position, it, engine.status.value.isDegraded) }
+            ?: return null
+        if (session.positions.getOrNull(ply) !== position) return null
+        grader.put(ply, eval)
+        return eval
+    }
+
+    /** A mate or stalemate ends the game before the bot thinks, and needs no search. */
+    private fun gradeLastMove() {
+        if (!gradesNow) return
+        val ply = session.moves.size
+        GameReviewer.terminalEval(ply, session.game.position)?.let { grader.put(ply, it) }
+        publishGrades()
+    }
+
+    private fun publishGrades() {
+        if (!gradesNow) {
+            mutableState.update { it.copy(grades = emptyMap(), reasons = null) }
+            return
+        }
+        val moves = session.moves.map { it.uci }
+        for (ply in maxOf(1, moves.size - 1)..moves.size) grader.grade(ply, session.positions, moves, bookPlies)
+        mutableState.update { it.copy(grades = if (liveGrades) grader.all() else emptyMap(), reasons = if (liveReasons) reasons() else null) }
+    }
+
+    private fun reasons(): Map<Int, MoveComment> = grader.moves().mapValues { (ply, move) ->
+        ReviewCommentary.comment(
+            move, grader.eval(ply), session.positions.getOrNull(ply), state.value.opening, before = grader.eval(ply - 1),
+            player = setup.playerColor.takeIf { setup.watch == null }, previous = session.positions.getOrNull(ply - 2),
+            insight = found[ply], playing = setup.watch == null,
+        )
+    }
+
+    /** What the last two moves threaten and change, asked while the player thinks, so the bot is never slowed down. */
+    private suspend fun lookDeeper(latest: Int) {
+        for (ply in listOf(latest - 1, latest)) {
+            if (ply in found) continue
+            val move = grader.moves()[ply] ?: continue
+            val before = grader.eval(ply - 1) ?: continue
+            val after = grader.eval(ply) ?: continue
+            val insight = insights.of(move, before, after, setup.playerColor)
+            if (session.moves.size < ply || session.moves[ply - 1].uci != move.uci) return
+            found[ply] = insight
+            publishGrades()
         }
     }
 
-    /** The bot playing [color]: the opponent, or the bot in the player's seat when watching. */
-    private fun profileOf(color: PieceColor): BotProfile =
-        if (color == state.value.botColor) setup.bot else setup.watch ?: setup.bot
+    private fun forgetAfter(ply: Int) {
+        grader.dropAfter(ply)
+        found.keys.removeAll { it > ply }
+    }
+
+    // ------------------------------------------------------------------ opening overlay
+
+    /** True where the overlay makes sense: a normal game the player takes part in. */
+    val canGuide: Boolean get() = standardStart && battle == null && setup.watch == null
+
+    /** Shows the next move of [openings] (none means any opening), or hides the overlay when null. */
+    fun setOpeningGuide(openings: Set<String>?) {
+        if (openings == guideOpenings || !canGuide) return
+        guideOpenings = openings
+        if (!tree.isEmpty) refreshGuide()
+    }
+
+    private fun refreshGuide() {
+        guideJob?.cancel()
+        val openings = guideOpenings
+        if (openings == null) {
+            guide = null
+            updateGuide()
+            return
+        }
+        // Reading a big opening's lines takes a moment on a slow phone, so not on the screen's thread.
+        guideJob = scope.launch {
+            guide = if (background != null) withContext(background) { OpeningGuide(tree, openings) } else OpeningGuide(tree, openings)
+            updateGuide()
+        }
+    }
+
+    private fun updateGuide() {
+        val step = guide?.at(session.positions, session.moves.map { it.uci })
+        mutableState.update { it.copy(guide = step) }
+    }
 
     private fun sound(feedback: BoardFeedback) {
         mutableState.update { it.copy(sound = GameSoundEvent(++soundId, feedback)) }
     }
 
     private companion object {
-        /** Centipawns the bot's view must jump, and reach, to call the player's move a blunder. */
-        const val BLUNDER_JUMP = 250
-        const val BLUNDER_FLOOR = 150
+        /** Shallower than a review, so an answer is ready while the bot "thinks". */
+        const val GRADE_DEPTH = 14
+        const val SHORT_CLOCK_MS = 20_000L
+        /** The guard's two short searches take less than this on most phones; past it the move is let through. */
+        const val GUARD_LIMIT_MS = 1_500L
     }
 }

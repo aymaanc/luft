@@ -4,10 +4,8 @@ import kotlinx.coroutines.flow.StateFlow
 
 /** Which engine produced an answer. */
 enum class EngineSource(val label: String) {
-    /** On-device Stockfish with its neural network. */
+    /** On-device Stockfish. */
     NATIVE("Stockfish (on device)"),
-    /** Free online evaluation service, used only when on-device Stockfish is unavailable. */
-    CLOUD("Online engine"),
     /** The small built-in Kotlin engine: always available, much weaker. */
     LITE("Lite engine"),
     UNKNOWN("Unknown"),
@@ -34,8 +32,7 @@ data class EngineStatus(
     val isDegraded: Boolean
         get() = nativeState == NativeEngineState.DISABLED ||
             nativeState == NativeEngineState.FAILED ||
-            lastAnswerSource == EngineSource.LITE ||
-            lastAnswerSource == EngineSource.CLOUD
+            lastAnswerSource == EngineSource.LITE
 }
 
 /** Facts gathered from the engine's own output. Nothing here is estimated. */
@@ -65,11 +62,14 @@ data class EngineHealthReport(
     val depth: Int?,
     val elapsedMs: Long,
     val problem: String?,
+    /** False for a Stockfish without a neural network (the Lite build), so none is missed. */
+    val expectsNetwork: Boolean = true,
 ) {
     val networkLoaded: Boolean get() = telemetry.networkInfo != null
 
     val verdict: Verdict
         get() = when {
+            answeredBy == EngineSource.NATIVE && !expectsNetwork -> Verdict.HEALTHY_CLASSIC
             answeredBy == EngineSource.NATIVE && networkLoaded -> Verdict.HEALTHY
             answeredBy == EngineSource.NATIVE -> Verdict.NATIVE_WITHOUT_NETWORK_REPORT
             else -> Verdict.USING_FALLBACK
@@ -77,6 +77,7 @@ data class EngineHealthReport(
 
     enum class Verdict(val headline: String) {
         HEALTHY("On-device Stockfish is working, with its neural network."),
+        HEALTHY_CLASSIC("On-device Stockfish is working."),
         NATIVE_WITHOUT_NETWORK_REPORT(
             "On-device Stockfish answered, but it did not report loading its neural network."
         ),
@@ -89,7 +90,7 @@ data class EngineHealthReport(
         appendLine()
         appendLine("Answered by: ${answeredBy.label}")
         appendLine("Engine: ${telemetry.engineIdName ?: "not reported"}")
-        appendLine("Network: ${telemetry.networkInfo ?: "not reported"}")
+        appendLine("Network: ${telemetry.networkInfo ?: if (expectsNetwork) "not reported" else "none (this engine does not use one)"}")
         appendLine("Native state: ${nativeState.name.lowercase().replace('_', ' ')}")
         telemetry.lastNps?.let { appendLine("Speed: ${formatThousands(it)} nodes/sec (reported by the engine)") }
         telemetry.lastNodes?.let { appendLine("Nodes searched: ${formatThousands(it)}") }

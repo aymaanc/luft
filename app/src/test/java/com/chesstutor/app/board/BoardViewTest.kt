@@ -2,10 +2,8 @@ package com.chesstutor.app.board
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
@@ -58,53 +56,36 @@ class BoardViewTest {
     }
 
     @Test
-    fun everyPieceSetOnItsOwnTheme() {
-        val pairs = PieceSet.entries.zip(listOf(BoardColors.CLASSIC, BoardColors.MEADOW, BoardColors.LAGOON, BoardColors.WALNUT, BoardColors.MAPLE, BoardColors.SLATE, BoardColors.PARCHMENT, BoardColors.TEAK))
+    fun theBoardFromBothSidesWithMarksAndACheck() {
         compose.setContent {
             CtTheme {
                 CtScreenBackground {
                     Column(Modifier.padding(CtSpacing.sm), verticalArrangement = Arrangement.spacedBy(CtSpacing.sm)) {
-                        pairs.chunked(2).forEach { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(CtSpacing.sm)) {
-                                row.forEach { (set, colors) ->
-                                    BoardView(position, BoardTheme(colors, set), Modifier.weight(1f), marks = marks)
-                                }
-                            }
-                        }
+                        BoardView(position, BoardTheme(), Modifier.weight(1f), marks = marks.copy(check = Square.fromAlgebraic("e1")))
+                        BoardView(position, BoardTheme(), Modifier.weight(1f), whiteAtBottom = false, marks = marks)
                     }
                 }
             }
         }
-        compose.onAllNodes(hasContentDescription("Chess board. White to move. White at the bottom.")).assertCountEquals(PieceSet.entries.size)
+        compose.onNode(hasContentDescription("Chess board. White to move. White at the bottom.")).assertExists()
+        compose.onNode(hasContentDescription("Chess board. White to move. Black at the bottom.")).assertExists()
         compose.onRoot().captureRoboImage()
     }
 
+    /** Every name readable from both sides, on plain, marked and occupied squares. */
     @Test
-    fun remainingThemesAndBlackAtTheBottom() {
-        val themes = listOf(BoardColors.ICE, BoardColors.NEON, BoardColors.MARBLE, BoardColors.CLASSIC)
+    fun squareNamesFromBothSides() {
         compose.setContent {
             CtTheme {
                 CtScreenBackground {
                     Column(Modifier.padding(CtSpacing.sm), verticalArrangement = Arrangement.spacedBy(CtSpacing.sm)) {
-                        themes.chunked(2).forEach { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(CtSpacing.sm)) {
-                                row.forEach { colors ->
-                                    BoardView(
-                                        position = position,
-                                        theme = BoardTheme(colors, PieceSet.CBURNETT),
-                                        modifier = Modifier.weight(1f),
-                                        whiteAtBottom = colors != BoardColors.CLASSIC,
-                                        marks = marks.copy(check = if (colors == BoardColors.MARBLE) Square.fromAlgebraic("e1") else null),
-                                    )
-                                }
-                            }
-                        }
+                        BoardView(position, BoardTheme(), Modifier.weight(1f), marks = marks, squareNames = true)
+                        BoardView(position, BoardTheme(), Modifier.weight(1f), whiteAtBottom = false, marks = marks.copy(selected = null, legalTargets = emptySet(), lastMoveColor = BoardMarkColors.MISTAKE), squareNames = true)
                     }
                 }
             }
         }
-        compose.onNode(hasContentDescription("Chess board. White to move. Black at the bottom.")).assertExists()
-        compose.onRoot().captureRoboImage()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/board_square_names.png")
     }
 
     @Test

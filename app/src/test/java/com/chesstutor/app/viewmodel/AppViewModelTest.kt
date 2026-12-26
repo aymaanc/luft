@@ -1,11 +1,10 @@
 package com.chesstutor.app.viewmodel
 
-import com.chesstutor.app.data.model.ImportDepth
+import com.chesstutor.app.design.Appearance
 import com.chesstutor.app.data.model.LearningProfile
 import com.chesstutor.app.data.repository.InMemoryLearningRepository
 import com.chesstutor.app.data.repository.InMemoryReviewRepository
 import com.chesstutor.app.data.settings.InMemorySettingsStore
-import com.chesstutor.app.domain.Mascot
 import com.chesstutor.app.domain.ReviewItem
 import com.chesstutor.app.engine.ChessEngineManager
 import com.chesstutor.app.engine.LocalFallbackEngineClient
@@ -70,25 +69,12 @@ class AppViewModelTest {
         val store = InMemorySettingsStore()
         val vm = AppViewModel(InMemoryReviewRepository(), ChessEngineManager(LocalFallbackEngineClient(), ioDispatcher = dispatcher), settingsStore = store)
         advanceUntilIdle()
-        vm.setMascot(Mascot.SAGE)
+        vm.setAppearance(Appearance.DARK)
         vm.setSoundEnabled(false)
-        assertEquals(Mascot.SAGE, vm.state.value.appSettings.mascot)
+        assertEquals(Appearance.DARK, vm.state.value.appSettings.appearance)
         advanceUntilIdle()
         val saved = store.settings.first()
-        assertEquals(Mascot.SAGE.id, saved.mascotId)
+        assertEquals(Appearance.DARK, saved.appearance)
         assertFalse(saved.soundEnabled)
-
-        vm.setImportDepth(ImportDepth.ALL)
-        assertEquals(ImportDepth.ALL, vm.state.value.selectedImportDepth)
-    }
-
-    @Test
-    fun autoSyncNeedsALinkedAccount() = runTest(dispatcher) {
-        val vm = AppViewModel(InMemoryReviewRepository(), ChessEngineManager(LocalFallbackEngineClient(), ioDispatcher = dispatcher))
-        advanceUntilIdle()
-        vm.autoSyncLinkedAccount(now = 10 * AppViewModel.AUTO_SYNC_INTERVAL_MS)
-        advanceUntilIdle()
-        assertFalse(vm.state.value.isAutoSyncing)
-        assertFalse(vm.state.value.isLinkingLoading)
     }
 }

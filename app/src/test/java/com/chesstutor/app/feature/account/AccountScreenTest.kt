@@ -6,7 +6,6 @@ import com.chesstutor.app.gallery.GALLERY_PHONE
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -20,21 +19,15 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.chesstutor.app.data.model.GameRecord
 import com.chesstutor.app.data.model.GameSource
-import com.chesstutor.app.data.model.LinkedChessProfile
-import com.chesstutor.app.data.model.RatingPlatform
-import com.chesstutor.app.data.model.RatingTimeControl
 import com.chesstutor.app.data.settings.AppSettings
 import com.chesstutor.app.design.CtTheme
-import com.chesstutor.app.domain.account.AnalysisSummary
 import com.chesstutor.app.domain.account.GameFilter
 import com.chesstutor.app.domain.account.GameLibrary
 import com.chesstutor.app.domain.opening.OpeningTree
-import com.chesstutor.app.domain.puzzle.PlayerLevel
 import com.chesstutor.app.domain.puzzle.PuzzleStats
 import com.chesstutor.app.viewmodel.AppUiState
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -81,10 +74,10 @@ class AccountScreenTest {
         )
     }
 
-    private val stats = PuzzleStats(rating = 1310, totalXp = 640, playerLevel = PlayerLevel.fromXp(640))
+    private val stats = PuzzleStats(rating = 1310)
 
     @Test
-    fun overviewShowsTheHeaderLinkFormAndRecentGames() {
+    fun overviewShowsTheHeaderAndRecentGamesWithNothingToLink() {
         var opened: String? = null
         compose.setContent {
             CtTheme(reduceMotion = true) {
@@ -92,9 +85,10 @@ class AccountScreenTest {
             }
         }
         compose.onNodeWithText("Puzzles").assertExists()
-        compose.onNodeWithText("Level ${stats.playerLevel.level}").assertExists()
+        compose.onNodeWithText("XP", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Badges").assertDoesNotExist()
         compose.onNodeWithContentDescription("5-day streak").assertExists()
-        compose.onNodeWithText("Link your games").assertExists()
+        compose.onNodeWithText("Link your games").assertDoesNotExist()
         compose.onNodeWithText("Recent games").performScrollTo()
         compose.onNodeWithText("@rookie99").assertExists()
         compose.onNodeWithText("Recent activity").assertDoesNotExist()
@@ -102,27 +96,6 @@ class AccountScreenTest {
 
         compose.onNodeWithText("Pip").performClick()
         assertEquals("bot_1", opened)
-    }
-
-    @Test
-    fun overviewShowsBadgesAndOpensOne() {
-        val overview = OverviewState(
-            badges = listOf(
-                com.chesstutor.app.domain.account.Badge("first-win", "First win", "Beat a bot", com.chesstutor.app.domain.account.BadgeKind.GAMES, 1, 1),
-                com.chesstutor.app.domain.account.Badge("puzzles-10", "Puzzle starter", "Solve 10 puzzles", com.chesstutor.app.domain.account.BadgeKind.PUZZLES, 4, 10),
-            ),
-        )
-        compose.setContent {
-            CtTheme(reduceMotion = true) {
-                AccountScreen(state = AppUiState(), games = games, stats = stats, dayStreak = 5, actions = AccountActions(), overview = overview)
-            }
-        }
-        val list = compose.onNode(androidx.compose.ui.test.hasScrollToNodeAction())
-        list.performScrollToNode(hasText("Badges"))
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/account_badges.png")
-        compose.onNode(androidx.compose.ui.test.hasContentDescription("Puzzle starter: Solve 10 puzzles. 4 of 10.")).performClick()
-        compose.onNodeWithText("4 / 10").assertExists()
-        compose.onNodeWithText("Solve 10 puzzles").assertExists()
     }
 
     @Test
@@ -261,27 +234,8 @@ class AccountScreenTest {
     }
 
     @Test
-    fun theHeroShowsTheEarnedPieceAndItsLadder() {
-        val state = AppUiState(
-            linkedProfile = LinkedChessProfile(RatingPlatform.LICHESS, "kenny", rapidRating = 1526, blitzRating = null, bulletRating = null, selectedTimeControl = RatingTimeControl.RAPID),
-        )
-        compose.setContent {
-            CtTheme(reduceMotion = true) {
-                AccountScreen(state = state, games = games, stats = stats, dayStreak = 5, actions = AccountActions())
-            }
-        }
-        compose.onNodeWithText("274 to Queen").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Your piece: Rook").performClick()
-        compose.onNodeWithText("Your piece").assertExists()
-        compose.onNodeWithText("King").assertExists()
-        compose.onNodeWithText("2200").assertExists()
-    }
-
-    @Test
     fun eachRatingOpensItsOwnPage() {
-        val state = AppUiState(
-            linkedProfile = LinkedChessProfile(RatingPlatform.LICHESS, "kenny", rapidRating = 1700, blitzRating = 1100, bulletRating = 1999, selectedTimeControl = RatingTimeControl.RAPID),
-        )
+        val state = AppUiState(estimatedRating = 1700)
         var clock: com.chesstutor.app.domain.account.TimeClass? = null
         var training = false
         var all: GameFilter? = null
@@ -291,23 +245,18 @@ class AccountScreenTest {
             }
         }
         compose.onNodeWithText("Overview").assertDoesNotExist()
-        compose.onNodeWithText("1100").performClick()
-        assertEquals(com.chesstutor.app.domain.account.TimeClass.BLITZ, clock)
-        compose.onNodeWithText("1999").performClick()
-        assertEquals(com.chesstutor.app.domain.account.TimeClass.BULLET, clock)
+        compose.onNodeWithText("1700").performClick()
+        assertEquals(com.chesstutor.app.domain.account.TimeClass.RAPID, clock)
         compose.onNodeWithText("Puzzles").performClick()
         assertTrue(training)
         compose.onNodeWithText("See all").performScrollTo().performClick()
         assertEquals(GameFilter(), all)
-        compose.onNodeWithContentDescription("Your piece: Rook").assertExists()
     }
 
     @Test
-    fun settingsPageHoldsCoachBoardAccountEngineDataAndAbout() {
+    fun settingsPageHoldsBoardEngineDataAndAbout() {
         var boardOpened = false
-        var chat: com.chesstutor.app.domain.bot.ChatLevel? = null
         var depth: com.chesstutor.app.data.settings.ReviewDepth? = null
-        var online: Boolean? = null
         var licences = false
         var crashCleared = false
         var erased = false
@@ -315,12 +264,9 @@ class AccountScreenTest {
             CtTheme(reduceMotion = true) {
                 SettingsScreen(
                     state = AppUiState(),
-                    accountActions = AccountActions(),
                     actions = SettingsActions(
                         onOpenBoardSettings = { boardOpened = true },
-                        onChatLevel = { chat = it },
                         onReviewDepth = { depth = it },
-                        onOnlineEngine = { online = it },
                         onOpenLicences = { licences = true },
                         crashLog = { if (crashCleared) "" else "=== Crash 2026-10-26 10:00:00 UTC ===\nboom\n" },
                         clearCrashLog = { crashCleared = true },
@@ -332,22 +278,19 @@ class AccountScreenTest {
         }
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/account_settings.png")
         compose.onNodeWithText("Export my games").assertDoesNotExist()
-        section("Linked account")
-        compose.onNodeWithText("No account linked. Link Chess.com or Lichess on the Account page", substring = true).assertExists()
-        back()
+        compose.onNodeWithText("Linked account").assertDoesNotExist()
         section("Appearance")
-        compose.onNodeWithText("Board and pieces").performScrollTo().performClick()
+        compose.onNodeWithText("Board").performScrollTo().performClick()
         assertTrue(boardOpened)
         back()
         section("Sound and play")
-        compose.onNodeWithText("Lots").performScrollTo().performClick()
-        assertEquals(com.chesstutor.app.domain.bot.ChatLevel.LOTS, chat)
+        compose.onNodeWithText("Sound pack").assertDoesNotExist()
+        compose.onNodeWithText("Bot chat").assertDoesNotExist()
         back()
         section("Engine")
         compose.onNodeWithText("Deep").performScrollTo().performClick()
         assertEquals(com.chesstutor.app.data.settings.ReviewDepth.DEEP, depth)
-        compose.onNodeWithText("Online engine as a backup").performScrollTo().performClick()
-        assertEquals(false, online)
+        compose.onNodeWithText("Online engine as a backup").assertDoesNotExist()
         back()
         section("About")
         compose.onNodeWithText("Support the developer").assertDoesNotExist()
@@ -374,16 +317,14 @@ class AccountScreenTest {
     private fun back() = compose.onNodeWithContentDescription("Back").performClick()
 
     @Test
-    fun settingsPicksTheCoachInASheetAndFlipsTheEverydaySwitches() {
-        var mascot: com.chesstutor.app.domain.Mascot? = null
+    fun settingsFlipsTheEverydaySwitchesAndHasNoCoach() {
         var sound: Boolean? = null
         var reduceMotion: Boolean? = null
         compose.setContent {
             CtTheme(reduceMotion = true) {
                 SettingsScreen(
                     state = AppUiState(),
-                    accountActions = AccountActions(),
-                    actions = SettingsActions(onMascot = { mascot = it }, onSound = { sound = it }, onReduceMotion = { reduceMotion = it }, supportUrl = ""),
+                    actions = SettingsActions(onSound = { sound = it }, onReduceMotion = { reduceMotion = it }, supportUrl = ""),
                 )
             }
         }
@@ -394,17 +335,14 @@ class AccountScreenTest {
         assertEquals(true, reduceMotion)
         back()
         section("Profile")
-        compose.onNodeWithText("Coach").performScrollTo().performClick()
-        compose.onNode(hasText("Sage") and hasClickAction()).performClick()
-        compose.waitForIdle()
-        assertEquals(com.chesstutor.app.domain.Mascot.SAGE, mascot)
-        compose.onNodeWithText("Your coach").assertDoesNotExist()
+        compose.onNodeWithText("Name").assertExists()
+        compose.onNodeWithText("Coach").assertDoesNotExist()
     }
 
     @Test
     fun theLicencesPageCreditsEveryPartAndOpensLicenceTexts() {
         compose.setContent { CtTheme(reduceMotion = true) { LicencesScreen(onBack = {}) } }
-        compose.onNodeWithText("Stockfish 19 chess engine").assertExists()
+        compose.onNodeWithText("${com.chesstutor.app.BuildConfig.ENGINE_NAME} chess engine").assertExists()
         compose.onNodeWithText("Kenney (kenney.nl)", substring = true).performScrollTo().assertExists()
         compose.onNode(hasText("GNU General Public License v3.0") and hasClickAction()).performScrollTo().performClick()
         // The text is read from the app's assets off the main thread.
@@ -412,36 +350,24 @@ class AccountScreenTest {
     }
 
     @Test
-    fun aLinkedAccountIsManagedInSettingsNotOnTheAccountPage() {
-        val state = AppUiState(
-            linkedProfile = LinkedChessProfile(RatingPlatform.LICHESS, "kenny", rapidRating = 1848, blitzRating = 1720, bulletRating = null, selectedTimeControl = RatingTimeControl.RAPID),
-        )
+    fun theAccountPageShowsThePlayersNameAndRating() {
+        val state = AppUiState(estimatedRating = 1848, appSettings = AppSettings(playerName = "Kenny"))
         var page by mutableStateOf("account")
-        var imported = false
         compose.setContent {
             CtTheme(reduceMotion = true) {
-                val actions = AccountActions(onImportMore = { imported = true })
                 if (page == "account") {
-                    AccountScreen(state = state, games = games, stats = stats, dayStreak = 5, actions = actions)
+                    AccountScreen(state = state, games = games, stats = stats, dayStreak = 5, actions = AccountActions())
                 } else {
-                    SettingsScreen(state = state, accountActions = actions, actions = SettingsActions(supportUrl = "https://example.org/support"))
+                    SettingsScreen(state = state, actions = SettingsActions(supportUrl = "https://example.org/support"))
                 }
             }
         }
-        compose.onNodeWithText("@kenny").assertExists()
-        compose.onNodeWithText("Lichess", substring = true).assertExists()
+        compose.onNodeWithText("Kenny").assertExists()
         compose.onNodeWithText("1848").assertExists()
         compose.onNodeWithText("Link your games").assertDoesNotExist()
         compose.onNodeWithContentDescription("Settings").assertExists()
 
         page = "settings"
-        section("Linked account")
-        compose.onNodeWithText("@kenny on Lichess").assertExists()
-        compose.onNodeWithText("Rapid 1848 · Blitz 1720 · Bullet –").assertExists()
-        compose.onNodeWithText("Blitz").assertDoesNotExist()
-        compose.onNodeWithText("Import 100 more").performClick()
-        assertTrue(imported)
-        back()
         section("About")
         compose.onNodeWithText("Support the developer").assertExists()
     }
@@ -572,7 +498,7 @@ class AccountScreenTest {
     @Test
     fun gallerySettings() {
         compose.shootBoth("account", "07_settings") {
-            SettingsScreen(state = AppUiState(), accountActions = AccountActions(), actions = SettingsActions(crashLog = { "" }, clearCrashLog = {}, eraseEverything = {}, supportUrl = ""))
+            SettingsScreen(state = AppUiState(), actions = SettingsActions(crashLog = { "" }, clearCrashLog = {}, eraseEverything = {}, supportUrl = ""))
         }
     }
 
@@ -592,7 +518,7 @@ class AccountScreenTest {
     @Test
     fun galleryGlassSettings() {
         compose.shootBoth("glass", "05_settings", glass = true) {
-            SettingsScreen(state = AppUiState(), accountActions = AccountActions(), actions = SettingsActions(crashLog = { "" }, clearCrashLog = {}, eraseEverything = {}, supportUrl = ""))
+            SettingsScreen(state = AppUiState(), actions = SettingsActions(crashLog = { "" }, clearCrashLog = {}, eraseEverything = {}, supportUrl = ""))
         }
     }
 }

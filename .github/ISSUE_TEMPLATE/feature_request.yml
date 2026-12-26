@@ -1,5 +1,5 @@
 name: Idea
-description: Something that would make Chess Tutor a better teacher.
+description: Something that would make Luft a better teacher.
 labels: [idea]
 body:
   - type: textarea

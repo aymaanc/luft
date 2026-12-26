@@ -1,5 +1,12 @@
 package com.chesstutor.app.feature.puzzles
 
+import kotlinx.coroutines.CancellationException
+import com.chesstutor.app.engine.EngineService
+import com.chesstutor.app.domain.train.WeaknessPractice
+import com.chesstutor.app.domain.train.WeaknessCoach
+import com.chesstutor.app.domain.train.Weakness
+import com.chesstutor.app.domain.puzzle.PuzzleRating
+import com.chesstutor.app.domain.puzzle.PractiseSelector
 import com.chesstutor.app.domain.puzzle.GoalStats
 import com.chesstutor.app.domain.puzzle.DailyPreview
 import com.chesstutor.app.domain.puzzle.InMemoryRushRecords
@@ -12,16 +19,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.chesstutor.app.domain.puzzle.Difficulty
-import com.chesstutor.app.domain.puzzle.LevelProgress
 import com.chesstutor.app.domain.puzzle.PuzzleGoal
-import com.chesstutor.app.domain.puzzle.PuzzleLevels
 import com.chesstutor.app.domain.puzzle.PuzzleMode
 import com.chesstutor.app.domain.puzzle.PuzzleModes
 import com.chesstutor.app.domain.puzzle.PuzzlePack
 import com.chesstutor.app.domain.puzzle.PuzzleRepository
 import com.chesstutor.app.domain.puzzle.PuzzleStats
 import com.chesstutor.app.domain.puzzle.PuzzleThemes
-import com.chesstutor.app.domain.puzzle.RatingBand
 import com.chesstutor.app.domain.puzzle.RushSelector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -45,15 +49,11 @@ data class PuzzlesHomeState(
     val daily: DailyPreview? = null,
     /** Today's daily puzzle is solved. */
     val dailySolved: Boolean = false,
-    val levels: Map<Int, LevelProgress> = emptyMap(),
-) {
-    val passed: Set<Int> get() = levels.filterValues { it.passed }.keys
-    val currentLevel: Int get() = PuzzleLevels.current(passed)
-}
+)
 
 /**
  * The Puzzles tab's view model (plan section 7.3): loads the pack once and follows the
- * player's stats and level path from [PuzzleRepository]. Shared by the home screen and the
+ * player's stats from [PuzzleRepository]. Shared by the home screen and the
  * puzzle player.
  */
 class PuzzlesViewModel(
@@ -78,14 +78,13 @@ class PuzzlesViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
     val home: StateFlow<PuzzlesHomeState> =
-        combine(pack, repository.stats(), repository.levelProgress(), repository.history()) { p, stats, levels, history ->
+        combine(pack, repository.stats(), repository.history()) { p, stats, history ->
             val today = LocalDate.now()
             val daily = p?.let { PuzzleModes.daily(it, today) }
             PuzzlesHomeState(
                 loading = p == null,
                 packAvailable = p?.isEmpty != true,
                 stats = stats,
-                levels = levels,
                 daily = daily?.let(DailyPreview::of),
                 dailySolved = PuzzleModes.solvedOn(daily?.id, history, today),
             )
@@ -94,7 +93,7 @@ class PuzzlesViewModel(
     init {
         viewModelScope.launch {
             // Copies the old progress in on first use, so stats show the player's real rating.
-            repository.loadProgress(seedRating = PuzzleLevels.FIRST_RATING)
+            repository.loadProgress(PuzzleRating.MIN)
             pack.value = loadPack()
         }
     }
@@ -107,26 +106,16 @@ class PuzzlesViewModel(
     /** The run being played, if any (plan section 6.3.3). */
     val player: StateFlow<PuzzlePlayer?> = mutablePlayer.asStateFlow()
 
-    /**
-     * Starts a play of [level]: five puzzles near its rating, new ones on each play, puzzles
-     * already seen avoided while enough remain.
-     */
-    fun startLevel(level: Int) {
-        closePlayer()
-        viewModelScope.launch {
-            val loaded = pack.filterNotNull().first()
-            val seen = repository.loadProgress(seedRating = PuzzleLevels.FIRST_RATING).seenIds
-            val plays = home.value.levels[level]?.plays ?: 0
-            val puzzles = PuzzleLevels.puzzlesFor(level, plays, loaded, avoid = seen)
-            val spec = PuzzleRunSpec(
-                mode = PuzzleMode.LEVEL,
-                title = "Level $level",
-                level = level,
-                plannedCount = puzzles.size,
-                nextPuzzle = { index, _ -> puzzles.getOrNull(index) },
-            )
-            mutablePlayer.value = PuzzlePlayer(spec, repository, viewModelScope).also { it.start() }
-        }
+    /** Practise: mixed puzzles at the player's own rating, for as long as they like. */
+    fun startPractise() = startRun { pack ->
+        val seen = repository.loadProgress(PuzzleRating.MIN).seenIds
+        val mix = PractiseSelector(pack, avoid = seen, seed = System.currentTimeMillis())
+        PuzzleRunSpec(PuzzleMode.PRACTISE, "Practise", nextPuzzle = { _, _ -> mix.next(home.value.stats.rating) })
+    }
+
+    /** Where the puzzle rating starts, from the welcome question. */
+    fun startAt(rating: Int) {
+        viewModelScope.launch { repository.startAt(rating) }
     }
 
     /** Timed rush: [minutes] on the clock, or Survival (three strikes) when null. */
@@ -150,7 +139,7 @@ class PuzzlesViewModel(
     }
 
     fun startThemed(goal: PuzzleGoal, pattern: String?, difficulty: Difficulty, count: Int = THEMED_COUNT, timed: Boolean = false) = startRun { pack ->
-        val seen = repository.loadProgress(PuzzleLevels.FIRST_RATING).seenIds
+        val seen = repository.loadProgress(PuzzleRating.MIN).seenIds
         val rating = home.value.stats.rating + difficulty.offset
         val puzzles = PuzzleModes.themed(pack, goal, pattern, rating, count, System.currentTimeMillis(), seen)
         val title = pattern?.let(PuzzleThemes::displayName) ?: goal.title
@@ -160,10 +149,31 @@ class PuzzlesViewModel(
 
     /** A lesson's "Related puzzles": puzzles with any of [themes], near the player's rating. */
     fun startRelated(themes: List<String>) = startRun { pack ->
-        val seen = repository.loadProgress(PuzzleLevels.FIRST_RATING).seenIds
+        val seen = repository.loadProgress(PuzzleRating.MIN).seenIds
         val puzzles = PuzzleModes.related(pack, themes, home.value.stats.rating, THEMED_COUNT, System.currentTimeMillis(), seen)
         val title = themes.joinToString(" and ") { PuzzleThemes.displayName(it) }
         PuzzleRunSpec(PuzzleMode.THEME, title, plannedCount = puzzles.size, nextPuzzle = { i, _ -> puzzles.getOrNull(i) })
+    }
+
+    /**
+     * Practice for a [weakness] from the player's games: pack puzzles on its themes, with a few
+     * of the player's own positions among them. Nothing says which is which or what to look for,
+     * since no one does in a game.
+     */
+    fun startWeakness(weakness: Weakness, engine: EngineService) = startRun { pack ->
+        val seen = repository.loadProgress(PuzzleRating.MIN).seenIds
+        val rating = home.value.stats.rating
+        val seed = System.currentTimeMillis()
+        val own = runCatching { WeaknessPractice.ownPuzzles(weakness.examples, engine, rating, seed) }.getOrElse { if (it is CancellationException) throw it else emptyList() }
+        val puzzles = WeaknessPractice.mix(PuzzleModes.related(pack, WeaknessCoach.themes(weakness.cause), rating, WeaknessPractice.COUNT, seed, seen), own, seed)
+        PuzzleRunSpec(
+            mode = PuzzleMode.THEME,
+            title = "Practise",
+            plannedCount = puzzles.size,
+            prompt = "Find the best move",
+            isOwn = WeaknessPractice::isOwn,
+            nextPuzzle = { i, _ -> puzzles.getOrNull(i) },
+        )
     }
 
     /** A course's practice set (plan 6C): its fixed puzzles; the score is kept as the course's best. */
@@ -179,7 +189,7 @@ class PuzzlesViewModel(
     }
 
     fun startCustom(ratings: IntRange, pattern: String?, count: Int, timed: Boolean) = startRun { pack ->
-        val seen = repository.loadProgress(PuzzleLevels.FIRST_RATING).seenIds
+        val seen = repository.loadProgress(PuzzleRating.MIN).seenIds
         val puzzles = PuzzleModes.custom(pack, ratings, pattern, count, System.currentTimeMillis(), seen)
         PuzzleRunSpec(
             mode = PuzzleMode.CUSTOM,

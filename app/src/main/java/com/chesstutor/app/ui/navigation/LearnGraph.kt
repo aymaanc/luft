@@ -1,7 +1,5 @@
 package com.chesstutor.app.ui.navigation
 
-import com.chesstutor.app.feature.learn.VideoScreen
-import com.chesstutor.app.feature.learn.rememberLessonVideos
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -97,7 +95,6 @@ internal fun NavGraphBuilder.learnGraph(shell: Shell) = with(shell) {
             val homeModel = homeViewModel()
             val lessons by learnViewModel().learn.collectAsStateWithLifecycle()
             val ideas = OpeningCourses.courseFor(ui.book.title, lessons.library.courses)
-            val videos = rememberLessonVideos()
             val openRun: (() -> Unit) -> () -> Unit = { start ->
                 {
                     start()
@@ -114,7 +111,6 @@ internal fun NavGraphBuilder.learnGraph(shell: Shell) = with(shell) {
                     onIdeas = ideas?.let { course -> { navController.navigate(AppRoutes.course(course.id)) { launchSingleTop = true } } },
                     onTricky = openRun { repertoire.startTricky(id) },
                     onPunish = openRun { repertoire.startPunish(id) },
-                    video = ideas?.let { videos.courseVideo(it.id) },
                     boardTheme = state.appSettings.boardTheme,
                     onTactics = {
                         navController.navigateToTab(TopTab.PUZZLES)
@@ -221,8 +217,6 @@ internal fun NavGraphBuilder.learnGraph(shell: Shell) = with(shell) {
                 learn = lessons,
                 onOpenCourse = { id -> navController.navigate(AppRoutes.course(id)) { launchSingleTop = true } },
                 onBack = { navController.popBackStack() },
-                videos = rememberLessonVideos(),
-                onOpenVideo = { video -> navController.navigate(AppRoutes.video(video.id)) { launchSingleTop = true } },
             )
         }
         composable(
@@ -249,8 +243,6 @@ internal fun NavGraphBuilder.learnGraph(shell: Shell) = with(shell) {
                     }
                 },
                 onBack = { navController.popBackStack() },
-                videos = rememberLessonVideos(),
-                onOpenVideo = { video -> navController.navigate(AppRoutes.video(video.id)) { launchSingleTop = true } },
                 onDrills = group.book?.let { book -> { navController.navigate(AppRoutes.repertoire(book.book.id)) { launchSingleTop = true } } },
                 theme = state.appSettings.boardTheme,
                 onPunish = group.book?.let { book ->
@@ -278,11 +270,9 @@ internal fun NavGraphBuilder.learnGraph(shell: Shell) = with(shell) {
             val repertoires by repertoireViewModel().state.collectAsStateWithLifecycle()
             // The trainer's opening this course belongs to (Phase 12).
             val book = course?.opening?.let { repertoires.book(it) }
-            val videos = rememberLessonVideos()
             CourseScreen(
                 course = course,
                 progress = lessons.progress,
-                video = course?.let { videos.courseVideo(it.id) },
                 onOpenLesson = { id ->
                     learn.openLesson(id)
                     navController.navigate(AppRoutes.LESSON) { launchSingleTop = true }
@@ -317,13 +307,6 @@ internal fun NavGraphBuilder.learnGraph(shell: Shell) = with(shell) {
                 }
             }
         }
-        composable(
-            route = AppRoutes.VIDEO_PATTERN,
-            arguments = listOf(navArgument(AppRoutes.VIDEO_ID_ARG) { type = NavType.StringType }),
-        ) { entry ->
-            val videos = rememberLessonVideos()
-            VideoScreen(video = videos.byId(entry.arguments?.getString(AppRoutes.VIDEO_ID_ARG).orEmpty()), onBack = { navController.popBackStack() })
-        }
         composable(AppRoutes.LESSON) { entry ->
             val learn = learnViewModel()
             val homeModel = homeViewModel()
@@ -332,11 +315,8 @@ internal fun NavGraphBuilder.learnGraph(shell: Shell) = with(shell) {
             val course = player?.course
             // A finished variation course opens its drills: the last page offers them.
             val trainable = course?.takeIf { it.opening != null && CourseGate.isDone(it, lessons.progress) }
-            val videos = rememberLessonVideos()
             LessonPlayerScreen(
                 player = player,
-                // Each lesson opens on its own videos, when it has some (D99).
-                videos = player?.let { videos.forLesson(it.course, it.lesson.id) }.orEmpty(),
                 settings = state.appSettings,
                 onFeedback = viewModel::playBoardFeedback,
                 onNextLesson = { id -> learn.openLesson(id) },

@@ -37,7 +37,7 @@ data class LessonHint(val from: String, val to: String?, val text: String?)
 /** How one quiz challenge went: clean means no wrong move and no hint. */
 data class ChallengeResult(val stepIndex: Int, val clean: Boolean)
 
-/** The end of a lesson, used for XP and progress. */
+/** The end of a lesson, used for progress. */
 data class LessonResult(
     val lessonId: String,
     val challenges: List<ChallengeResult>,

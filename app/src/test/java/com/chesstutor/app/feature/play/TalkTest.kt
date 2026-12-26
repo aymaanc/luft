@@ -19,7 +19,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** The talking coach's bubbles (D97): each line stays long enough to read, the one before stays below the newest. */
+/** The lines above a board (D97): each line stays long enough to read, the one before stays below the newest. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w360dp-h780dp-xxhdpi")
@@ -33,7 +33,7 @@ class TalkTest {
     private fun show() {
         compose.setContent {
             CtTheme(reduceMotion = true) {
-                Column(Modifier.height(240.dp)) { Talk(avatar = {}, lines = rememberTalk(said, key = Unit)) }
+                Column(Modifier.height(240.dp)) { Talk(lines = rememberTalk(said, key = Unit)) }
             }
         }
     }

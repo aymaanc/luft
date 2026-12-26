@@ -36,6 +36,9 @@ class AnalysisSession(start: Position = Position.initial()) : BoardSession {
     /** The id of the position before the current move, or null at the start (Explore judges that move). */
     val parentId: Int? get() = tree.current.parent?.id
 
+    /** The position two moves back, which tells a recapture from a win; null near the start. */
+    val positionBeforePrevious: Position? get() = tree.current.parent?.parent?.position
+
     override fun onMove(move: Move): BoardFeedback {
         val before = tree.current.position
         tree.play(move)

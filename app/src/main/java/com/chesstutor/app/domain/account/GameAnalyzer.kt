@@ -48,8 +48,6 @@ class GameAnalyzer(
     private val depth: Int = DEFAULT_DEPTH,
     private val movetimeMs: Int = DEFAULT_MOVETIME_MS,
     private val clock: () -> Long = System::currentTimeMillis,
-    /** Where the opening's positions may already be evaluated deeply (Lichess), or null. */
-    private val cloud: CloudEvals? = null,
 ) {
     /** Positions Stockfish searched in the last [analyse] (cached ones are not counted), and how long that took. */
     var lastSearched: Int = 0
@@ -67,7 +65,6 @@ class GameAnalyzer(
         lastSearchMillis = 0
         val start = game.startFen ?: Position.STARTING_FEN
         val positions = GameReviewer.positions(start, game.moves)
-        if (cloud != null && start == Position.STARTING_FEN) lookUpTheOpening(game.id, positions)
         val cached = repository.evals(game.id).mapTo(HashSet()) { it.ply }
         positions.forEachIndexed { ply, position ->
             currentCoroutineContext().ensureActive()
@@ -102,23 +99,6 @@ class GameAnalyzer(
         )
         repository.saveSummary(summary)
         return summary
-    }
-
-    /**
-     * Saves cloud evaluations from the start until the first position the cloud does not hold (or
-     * holds too shallow): past that, a game's own positions are almost never there.
-     */
-    private suspend fun lookUpTheOpening(gameId: String, positions: List<Position>) {
-        val cloud = cloud ?: return
-        val saved = repository.evals(gameId).associateBy { it.ply }
-        for (ply in 0 until minOf(positions.size, MAX_CLOUD_PLIES)) {
-            currentCoroutineContext().ensureActive()
-            val old = saved[ply]
-            if (old != null && !needsDeeperLook(old)) continue
-            if (GameReviewer.terminalEval(ply, positions[ply]) != null) return
-            val eval = cloud.lookup(ply, positions[ply].toFen())?.takeIf { (it.depth ?: 0) >= depth } ?: return
-            repository.saveEval(gameId, eval)
-        }
     }
 
     private suspend fun timed(search: suspend () -> PlyEval?): PlyEval? {

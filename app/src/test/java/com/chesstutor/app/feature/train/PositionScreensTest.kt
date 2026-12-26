@@ -10,7 +10,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.chesstutor.app.board.BoardTheme
 import com.chesstutor.app.core.Position
 import com.chesstutor.app.data.settings.AppSettings
-import com.chesstutor.app.design.AppTheme
 import com.chesstutor.app.design.Appearance
 import com.chesstutor.app.design.CtTheme
 import com.chesstutor.app.domain.train.PositionKind
@@ -83,7 +82,7 @@ class PositionScreensTest {
         var next = false
         val slipped = runOf("king-pawn").copy(outcome = PositionOutcome.SLIPPED, end = PositionEnd.DRAWN, learnerMoves = 3, slip = "3.Kd5", better = "Kd6")
         compose.setContent {
-            CtTheme(theme = AppTheme.PARCHMENT, appearance = Appearance.DARK, reduceMotion = true) {
+            CtTheme(appearance = Appearance.DARK, reduceMotion = true) {
                 PositionRunScreen(slipped, AppSettings(), onFeedback = {}, onHint = {}, onRestart = {}, onGiveUp = {}, onNext = { next = true }, onBack = {})
             }
         }

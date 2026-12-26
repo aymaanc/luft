@@ -1,16 +1,31 @@
 package com.chesstutor.app.feature.account
 
+import com.chesstutor.app.feature.analysis.rememberInsight
+import com.chesstutor.app.domain.account.MoveInsight
+import com.chesstutor.app.feature.analysis.detailLabel
+import com.chesstutor.app.feature.analysis.DetailParts
+import com.chesstutor.app.domain.account.MoveDetails
+import com.chesstutor.app.feature.analysis.SearchProgress
+import com.chesstutor.app.feature.analysis.SearchLine
+import com.chesstutor.app.domain.account.SpokenMove
+import com.chesstutor.app.domain.account.PlyEval
+import com.chesstutor.app.domain.account.GameAnalyzer
+import com.chesstutor.app.domain.account.ExploreJudge
+import com.chesstutor.app.domain.account.MistakeCauses
+import com.chesstutor.app.domain.account.MistakeCause
+import com.chesstutor.app.design.CtDialog
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.runtime.mutableIntStateOf
+import com.chesstutor.app.design.CtTail
+import com.chesstutor.app.design.CtTextPanel
 import androidx.compose.ui.graphics.Brush
 import com.chesstutor.app.board.SideTones
-import com.chesstutor.app.design.CtMascotArt
 import com.chesstutor.app.design.CtSpeechBubble
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import com.chesstutor.app.design.CtMenuItem
 import com.chesstutor.app.design.CtOverflowMenu
-import com.chesstutor.app.design.CtTutor
 import com.chesstutor.app.design.CtControl
-import com.chesstutor.app.domain.MascotMood
 import com.chesstutor.app.design.GradeColor
 import com.chesstutor.app.design.CtBoardScreen
 import androidx.compose.foundation.background
@@ -19,7 +34,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,9 +43,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -103,7 +114,6 @@ import com.chesstutor.app.design.CtSpacing
 import com.chesstutor.app.design.CtTopBar
 import com.chesstutor.app.design.CtType
 import com.chesstutor.app.design.ctPressable
-import com.chesstutor.app.domain.Mascot
 import com.chesstutor.app.domain.account.GameReview
 import com.chesstutor.app.domain.account.GameSummary
 import com.chesstutor.app.domain.account.MoveQuality
@@ -122,15 +132,17 @@ data class ReviewActions(
     val onPractise: (ReviewedMove) -> Unit = {},
     val onFeedback: (BoardFeedback) -> Unit = {},
     val onBack: () -> Unit = {},
+    /** Switches between the short explanations and the detailed ones. */
+    val onDetailed: (Boolean) -> Unit = {},
     /** "Explore from here": Explore on this position, with the rest of the game as its main line. */
     val onExplore: (fen: String, line: List<String>) -> Unit = { _, _ -> },
 )
 
 /**
- * Game review (plan 6.4), in two steps like the big sites: a summary (the coach's verdict,
+ * Game review (plan 6.4), in two steps like the big sites: a summary (the verdict in words,
  * the evaluation graph, both players' accuracy and move-quality counts, key moments), then
  * "Start review" walks through the game on the board in review mode (`BoardConfig.REVIEW`):
- * the coach comments on each move, the move is tinted by its quality, a horizontal move list
+ * each move is explained, the move is tinted by its quality, a horizontal move list
  * follows the game, and "Best" plays the engine's move as a side line.
  */
 @Composable
@@ -151,7 +163,7 @@ fun GameReviewScreen(
         }
         var boardPly by rememberSaveable { mutableStateOf(startPly ?: -1) }
         if (boardPly < 0) {
-            ReviewSummary(game, state, settings.mascot, settings.playerName, actions, onStart = { ply -> boardPly = ply })
+            ReviewSummary(game, state, settings.playerName, actions, onStart = { ply -> boardPly = ply })
         } else {
             ReviewBoard(game, state, settings, engine, actions, startPly = boardPly, onSummary = { boardPly = -1 })
         }
@@ -161,7 +173,7 @@ fun GameReviewScreen(
 // ------------------------------------------------------------------ summary
 
 @Composable
-private fun BoxScope.ReviewSummary(game: GameSummary, state: ReviewState, mascot: Mascot, playerName: String, actions: ReviewActions, onStart: (Int) -> Unit) {
+private fun BoxScope.ReviewSummary(game: GameSummary, state: ReviewState, playerName: String, actions: ReviewActions, onStart: (Int) -> Unit) {
     val review = state.review
     var selected by rememberSaveable { mutableStateOf<Int?>(null) }
     val practised = remember(game.id) { mutableStateListOf<Int>() }
@@ -174,9 +186,9 @@ private fun BoxScope.ReviewSummary(game: GameSummary, state: ReviewState, mascot
             AnalysisStatus(state, review, actions)
             // While the analysis runs, the graph growing across the width is the progress.
             if (review != null && (review.moves.isNotEmpty() || state.job?.running == true)) {
-                CoachSays(mascot) {
+                CtSpeechBubble(modifier = Modifier.fillMaxWidth(), tail = CtTail.None) {
                     Text(
-                        if (state.job?.running == true && !review.complete) "I'm going through your game move by move. The graph fills in as I go."
+                        if (state.job?.running == true && !review.complete) "Checking your game move by move. The graph fills in along the way."
                         else ReviewCommentary.summary(review, game.userColor, game.outcome, playerName),
                         style = CtType.Body.copy(color = CtColors.Text),
                     )
@@ -347,6 +359,7 @@ private fun ReviewBoard(
     var whiteAtBottom by rememberSaveable { mutableStateOf(game.userColor == PieceColor.WHITE) }
     var showLines by rememberSaveable { mutableStateOf(false) }
     var drawing by remember { mutableStateOf(false) }
+    var gradesOpen by rememberSaveable { mutableStateOf(false) }
     val drawn = remember(game.id) { mutableStateMapOf<Int, List<BoardArrow>>() }
     val ply = mainIds.indexOf(view.currentId).takeIf { it >= 0 }
     val review = state.review
@@ -355,14 +368,18 @@ private fun ReviewBoard(
 
     // Live engine lines for side lines and positions not analysed yet (not while the analysis runs: it needs the engine).
     var live by remember { mutableStateOf<List<EngineLine>>(emptyList()) }
+    var search by remember { mutableStateOf<SearchProgress?>(null) }
     LaunchedEffect(board.version, cached == null, state.job == null) {
         live = emptyList()
+        search = null
         if (engine == null || cached != null || state.job != null || board.legalMoves.isEmpty()) return@LaunchedEffect
         val fen = board.position.toFen()
         for (movetime in listOf(300, 1200)) {
+            search = SearchProgress(live.firstOrNull()?.depth)
             val result = engine.analyse(fen, lines = 3, movetimeMs = movetime)
             if (result.isNotEmpty()) live = result
         }
+        search = SearchProgress(live.firstOrNull()?.depth, done = true)
     }
     val lines = if (cached != null && cached.bestMove.isNotEmpty()) {
         listOf(EngineLine(rank = 1, moves = cached.line.ifEmpty { listOf(cached.bestMove) }, centipawns = cached.centipawns, mateInMoves = cached.mate, depth = cached.depth))
@@ -394,11 +411,60 @@ private fun ReviewBoard(
         playing = false
     }
 
-    val (headline, detail) = reviewComment(game, state, ply, move)
+    // Show why: the engine's line that proves the point, played out on the board.
+    var why by remember { mutableStateOf<ReviewedMove?>(null) }
+    var whyRun by remember { mutableIntStateOf(0) }
+    LaunchedEffect(whyRun) {
+        val m = why ?: return@LaunchedEffect
+        val (from, line) = whyLine(m, state)
+        goToPly(from)
+        for (uci in line.take(WHY_PLIES)) {
+            delay(PLAY_STEP_MS)
+            if (why != m) break
+            val next = session.state.value.legalMoves.firstOrNull { it.uci == uci } ?: break
+            actions.onFeedback(session.onMove(next))
+        }
+    }
+
+    // Retry: the position before a slip, to find something better.
+    var retry by remember { mutableStateOf<ReviewedMove?>(null) }
+    var verdict by remember { mutableStateOf<RetryVerdict>(RetryVerdict.Waiting) }
+    LaunchedEffect(retry, view.currentId) {
+        val m = retry ?: return@LaunchedEffect
+        val from = mainIds[m.ply - 1]
+        if (session.currentId == from) return@LaunchedEffect
+        val uci = session.state.value.lastMove?.uci
+        val before = Position.tryFromFen(m.fenBefore).getOrNull()
+        // Anywhere but one move on from the start of the try means the player has gone elsewhere.
+        if (uci == null || before == null || session.state.value.previous?.toFen() != before.toFen()) {
+            retry = null
+            return@LaunchedEffect
+        }
+        verdict = RetryVerdict.Checking
+        verdict = judgeRetry(m, before, uci, session.state.value.position, state.evals[m.ply - 1], engine)
+        if (verdict is RetryVerdict.No) {
+            delay(RETRY_BACK_MS)
+            if (retry == m) session.goTo(from)
+        }
+    }
+    fun leaveModes() {
+        playing = false
+        why = null
+        retry = null
+    }
+
+    val explained = why?.takeIf { ply == null } ?: move
+    val insight = rememberInsight(engine, explained, explained?.let { state.evals[it.ply - 1] }, explained?.let { state.evals[it.ply] }, game.userColor, ready = state.job == null && retry == null && search?.done != false)
+    val (headline, detail) = retry?.let { retryComment(it, verdict) }
+        ?: why?.takeIf { ply == null }?.let { m ->
+            val c = ReviewCommentary.comment(m, state.evals[m.ply], remember(game.id, m.ply) { GamePositions.after(game, m.ply) }, before = state.evals[m.ply - 1], player = game.userColor, previous = remember(game.id, m.ply) { GamePositions.after(game, m.ply - 2) }, insight = insight)
+            "Why ${c.headline.replaceFirstChar(Char::lowercaseChar)}" to c.detail
+        }
+        ?: reviewComment(game, state, ply, move, insight)
     val san = ply?.takeIf { it > 0 }?.let { p -> entries.getOrNull(p - 1)?.let { e -> listOfNotNull(e.numberLabel, e.san).joinToString(" ") } }
     val showBest = {
-        move?.let { m ->
-            playing = false
+        (retry ?: move)?.let { m ->
+            leaveModes()
             goToPly(m.ply - 1)
             runCatching { Move.fromUci(m.bestMove) }.getOrNull()
                 ?.takeIf { best -> session.state.value.legalMoves.any { it.uci == best.uci } }
@@ -418,6 +484,8 @@ private fun ReviewBoard(
                         // On the game's line, what really happened next comes along to compare.
                         actions.onExplore(board.position.toFen(), ply?.let { game.moves.drop(it) }.orEmpty())
                     },
+                    CtMenuItem(detailLabel(settings.detailedReasons)) { actions.onDetailed(!settings.detailedReasons) },
+                    CtMenuItem("How grades work") { gradesOpen = true },
                     CtMenuItem("Flip board") { whiteAtBottom = !whiteAtBottom },
                     CtMenuItem(if (showLines) "Hide engine lines" else "Show engine lines") { showLines = !showLines },
                     CtMenuItem(if (drawing) "Stop drawing" else "Draw arrows") { drawing = !drawing },
@@ -425,15 +493,15 @@ private fun ReviewBoard(
             )
         },
         zone = {
-            CtTutor(settings.mascot, mood = moodFor(move)) {
-                // The verdict on this move: its grade, what it was and the evaluation after it, then the coach's words.
+            CtTextPanel(about = view.currentId) {
+                // The verdict on this move: its grade, what it was and the evaluation after it, then the explanation.
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CtSpacing.sm)) {
-                    if (move != null) QualityIcon(move.quality, size = 26)
+                    if (move != null && retry == null) QualityIcon(move.quality, size = 26)
                     Column(Modifier.weight(1f)) {
                         Text(headline, style = CtType.TitleSmall)
-                        if (san != null) Text(san, style = CtType.Caption, maxLines = 1)
+                        if (san != null && retry == null) Text(san, style = CtType.Caption, maxLines = 1)
                     }
-                    if (move != null) {
+                    if (move != null && retry == null) {
                         Text(
                             ReviewCommentary.evalLabel(state.evals[ply]),
                             style = CtType.Label,
@@ -442,10 +510,48 @@ private fun ReviewBoard(
                     }
                 }
                 Text(detail, style = CtType.Chat)
-                if (ply == null) {
+                if (retry == null) search?.let { SearchLine(it) }
+                if (retry != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(CtSpacing.sm)) {
+                        if (verdict !is RetryVerdict.Yes) CtChip(text = "Show answer", onClick = { showBest() })
+                        CtChip(text = "Back to game", onClick = {
+                            val m = retry
+                            leaveModes()
+                            if (m != null) goToPly(m.ply)
+                        })
+                    }
+                } else if (move != null && move.quality.isError) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(CtSpacing.sm)) {
+                        if (whyLine(move, state).second.isNotEmpty()) {
+                            CtChip(text = "Show why", onClick = {
+                                leaveModes()
+                                why = move
+                                whyRun++
+                            })
+                        }
+                        if (move.mover == game.userColor) {
+                            CtChip(text = "Retry", onClick = {
+                                leaveModes()
+                                verdict = RetryVerdict.Waiting
+                                goToPly(move.ply - 1)
+                                retry = move
+                            })
+                        }
+                    }
+                } else if (ply == null) {
                     CtChip(text = "Back to the game", onClick = {
+                        val m = why
+                        leaveModes()
+                        if (m != null) {
+                            goToPly(m.ply)
+                            return@CtChip
+                        }
                         goToPly(backToGamePly(mainIds, view.tokens.map { (it as? NotationToken.MoveToken)?.nodeId }, view.currentId))
                     })
+                }
+                // Not during a retry, where it would give the answer away.
+                if (move != null && retry == null && settings.detailedReasons) {
+                    DetailParts(remember(move, state.evals, insight) { MoveDetails.of(move, state.evals[move.ply - 1], state.evals[move.ply], game.userColor, GamePositions.after(game, move.ply - 2), insight) })
                 }
             }
             if (showLines) {
@@ -461,7 +567,7 @@ private fun ReviewBoard(
                 )
             }
         },
-        under = { MoveStrip(entries, review, current = ply, onSelect = ::goToPly) },
+        under = { MoveStrip(entries, review, current = ply, onSelect = { target -> leaveModes(); goToPly(target) }) },
         board = {
             BoardWithEvalBar(
                 evalBar = { barModifier -> BoardEvalBar(evalCp, evalMate, whiteAtBottom, barModifier) },
@@ -489,7 +595,7 @@ private fun ReviewBoard(
                 label = if (playing) "Pause" else "Play",
                 description = if (playing) "Pause" else "Play to the next key moment",
                 enabled = playing || view.canGoForward,
-                onClick = { playing = !playing },
+                onClick = { val start = !playing; leaveModes(); playing = start },
             )
             CtControl(
                 icon = Icons.Rounded.Star,
@@ -503,17 +609,73 @@ private fun ReviewBoard(
                 label = "Back",
                 description = "Back one move",
                 enabled = view.canGoBack,
-                onClick = { playing = false; session.back() },
+                onClick = { leaveModes(); session.back() },
             )
             CtControl(
                 icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 label = "Next",
                 description = "Next move",
                 enabled = view.canGoForward,
-                onClick = { playing = false; session.forward() },
+                onClick = { leaveModes(); session.forward() },
             )
         },
+        overlay = {
+            CtDialog(visible = gradesOpen, onDismiss = { gradesOpen = false }) { HowGradesWork() }
+        },
     )
+}
+
+/** Where "Show why" starts, and the engine's line it plays: what was missed, or how the move is punished. */
+internal fun whyLine(move: ReviewedMove, state: ReviewState): Pair<Int, List<String>> {
+    val before = state.evals[move.ply - 1]
+    val after = state.evals[move.ply]
+    val missed = when (MistakeCauses.of(move, before, after)?.cause) {
+        MistakeCause.MISSED_MATE, MistakeCause.MISSED_CAPTURE -> true
+        else -> move.quality == MoveQuality.MISS
+    }
+    val eval = if (missed) before else after
+    val line = eval?.line?.ifEmpty { listOf(eval.bestMove) }.orEmpty().filter { it.isNotEmpty() }
+    return (if (missed) move.ply - 1 else move.ply) to line
+}
+
+/** How a second try at a slip went. */
+internal sealed interface RetryVerdict {
+    data object Waiting : RetryVerdict
+    data object Checking : RetryVerdict
+    data class Yes(val best: Boolean) : RetryVerdict
+    data class No(val same: Boolean) : RetryVerdict
+}
+
+/** The engine's first choice is right; any other move is judged as in a review, and must not be a slip. */
+internal suspend fun judgeRetry(move: ReviewedMove, before: Position, uci: String, after: Position, beforeEval: PlyEval?, engine: EngineService?): RetryVerdict {
+    if (uci == move.bestMove) return RetryVerdict.Yes(best = true)
+    if (uci == move.uci) return RetryVerdict.No(same = true)
+    if (engine == null || beforeEval == null) return RetryVerdict.No(same = false)
+    val lines = engine.analyseWithin(after.toFen(), lines = 2, depth = GameAnalyzer.DEFAULT_DEPTH, movetimeMs = GameAnalyzer.DEFAULT_MOVETIME_MS)
+    val eval = ExploreJudge.evalOf(after, lines) ?: return RetryVerdict.No(same = false)
+    val judged = ExploreJudge.judge(before, uci, beforeEval, eval) ?: return RetryVerdict.No(same = false)
+    return if (judged.move.quality.isError) RetryVerdict.No(same = false) else RetryVerdict.Yes(best = false)
+}
+
+private fun retryComment(move: ReviewedMove, verdict: RetryVerdict): Pair<String, String> = when (verdict) {
+    RetryVerdict.Waiting -> "Find a better move" to "You played ${SpokenMove.inSentence(move.san)}. What would you play instead?"
+    RetryVerdict.Checking -> "Checking your move" to "One moment."
+    is RetryVerdict.Yes -> if (verdict.best) "That's the best move" to "It is the engine's first choice." else "That works" to "It keeps your chances, though it is not the engine's first choice."
+    is RetryVerdict.No -> "Not this one" to if (verdict.same) "That is the move from the game. Try another." else "It gives something away too. Try another."
+}
+
+/** What the grades mean and what they leave out, in plain words. */
+@Composable
+private fun ColumnScope.HowGradesWork() {
+    Text("How grades work", style = CtType.Headline)
+    listOf(
+        "Stockfish scores the position before and after each move, and the score is turned into winning chances. The grade says how much of those chances the move gave away.",
+        "Best: up to 1 point in 100. Excellent: up to 2.5. Good: up to 5. Inaccuracy: up to 10. Mistake: up to 30. Blunder: more.",
+        "Allowing a forced mate or losing a lot of material is graded worse, even in a game that is already decided.",
+        "Miss: your opponent slipped and you let them off. Great: the only good move. Brilliant: a sacrifice that works.",
+        "Grades shown while you play come from a shorter search, so the review can change them. Other apps draw the lines elsewhere, so their grades can differ too.",
+        "There is no estimated rating for a game: one game says too little about how strong you are.",
+    ).forEach { Text(it, style = CtType.BodySmall) }
 }
 
 /** The game ply to return to from a side line: the last main-line node before it in the notation. */
@@ -522,24 +684,17 @@ internal fun backToGamePly(mainIds: List<Int>, notationIds: List<Int?>, current:
     return notationIds.take(upTo + 1).filterNotNull().mapNotNull { id -> mainIds.indexOf(id).takeIf { it >= 0 } }.maxOrNull() ?: 0
 }
 
-/** The verdict and the coach's explanation for a ply, both in the bubble above the board. */
+/** The verdict and the explanation for a ply, both in the panel above the board. */
 @Composable
-private fun reviewComment(game: GameSummary, state: ReviewState, ply: Int?, move: ReviewedMove?): Pair<String, String> = when {
+private fun reviewComment(game: GameSummary, state: ReviewState, ply: Int?, move: ReviewedMove?, insight: MoveInsight?): Pair<String, String> = when {
     ply == null -> "A side line" to "Try any moves: the engine follows along. Go back to the game when you're done."
     ply == 0 -> "The starting position" to "Step forward to hear about each move."
     move == null -> "Not analysed yet" to "Run the analysis from the summary to see what each move was worth."
     else -> {
         val positionAfter = remember(game.id, ply) { GamePositions.after(game, ply) }
-        val comment = ReviewCommentary.comment(move, state.evals[ply], positionAfter, game.openingName)
+        val comment = ReviewCommentary.comment(move, state.evals[ply], positionAfter, game.openingName, before = state.evals[ply - 1], player = game.userColor, previous = remember(game.id, ply) { GamePositions.after(game, ply - 2) }, insight = insight)
         comment.headline to comment.detail
     }
-}
-
-/** The coach's face for a move: proud of the best moves, kind after a slip. */
-private fun moodFor(move: ReviewedMove?): MascotMood = when (move?.quality) {
-    MoveQuality.BRILLIANT, MoveQuality.GREAT, MoveQuality.BEST -> MascotMood.PROUD
-    MoveQuality.INACCURACY, MoveQuality.MISS, MoveQuality.MISTAKE, MoveQuality.BLUNDER -> MascotMood.KIND
-    else -> MascotMood.READY
 }
 
 /** Positions of a saved game, replayed when a comment needs one. */
@@ -562,17 +717,6 @@ internal fun MoveStrip(entries: List<com.chesstutor.app.board.MoveListEntry>, re
             }
         },
     )
-}
-
-/** The coach in a [mood] beside a tailed speech bubble holding [content] (D41). */
-@Composable
-private fun CoachSays(mascot: Mascot, mood: MascotMood = MascotMood.READY, content: @Composable () -> Unit) {
-    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(CtSpacing.xs)) {
-        CtMascotArt(mascot = mascot, mood = mood, height = 52.dp, modifier = Modifier.size(52.dp))
-        CtSpeechBubble(modifier = Modifier.weight(1f)) {
-            Column(verticalArrangement = Arrangement.spacedBy(CtSpacing.sm)) { content() }
-        }
-    }
 }
 
 // ------------------------------------------------------------------ shared pieces
@@ -703,6 +847,10 @@ private fun KeyMoment(move: ReviewedMove, added: Boolean, onShow: () -> Unit, on
 
 /** The coach bubble's height on the board page: enough for a headline, three lines and a chip. */
 private const val PLAY_STEP_MS = 800L
+/** Moves of the engine's line that "Show why" plays: enough for a fork to be taken. */
+private const val WHY_PLIES = 4
+/** How long a wrong try stays on the board. */
+private const val RETRY_BACK_MS = 1_400L
 
 /** "Show best" is offered on every move that was not the best one (book and good moves too). */
 internal fun canShowBest(move: ReviewedMove): Boolean =

@@ -1,10 +1,9 @@
 package com.chesstutor.app.feature.learn
 
-import com.chesstutor.app.design.ctPressable
+import androidx.compose.material.icons.rounded.CheckCircle
+import com.chesstutor.app.design.CtMetalIcon
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import com.chesstutor.app.domain.learn.PlainMoves
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,17 +11,11 @@ import com.chesstutor.app.feature.play.rememberTalk
 import com.chesstutor.app.feature.play.TalkLine
 import com.chesstutor.app.feature.play.Talk
 import androidx.compose.runtime.LaunchedEffect
-import com.chesstutor.app.domain.learn.LessonVideo
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.rounded.PlayArrow
 import com.chesstutor.app.design.CtListRow
 import com.chesstutor.app.design.CtActionPage
-import com.chesstutor.app.design.CtMascotArt
 import com.chesstutor.app.design.CtBoardScreen
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.Color
-import androidx.compose.material.icons.rounded.Close
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -30,7 +23,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -42,7 +34,6 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -70,16 +61,11 @@ import com.chesstutor.app.design.CtSpacing
 import com.chesstutor.app.design.CtIconButton
 import com.chesstutor.app.design.CtTopBar
 import com.chesstutor.app.design.CtType
-import com.chesstutor.app.domain.MascotMood
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.text.style.TextOverflow
 import com.chesstutor.app.board.EvalMath
 import com.chesstutor.app.design.CtControl
 import com.chesstutor.app.design.LocalReduceMotion
@@ -108,8 +94,6 @@ fun LessonPlayerScreen(
     onPreviousLesson: (lessonId: String) -> Unit = {},
     /** Opens Opening Battle on the course's line; null hides the button. */
     onPractise: (() -> Unit)? = null,
-    /** The lesson's own videos for its first page (D99); without any the lesson opens straight on the board. */
-    videos: List<LessonVideo> = emptyList(),
     /** Opens puzzles with the course's themes; null hides the button. */
     onRelatedPuzzles: (() -> Unit)? = null,
     /** Opens the drills a just-finished course opened (Phase 12); null hides the button. */
@@ -121,39 +105,21 @@ fun LessonPlayerScreen(
         return
     }
     val state by player.state.collectAsState()
-    // A lesson with its own videos opens on them first, even when its steps start on the board (D99).
-    // The lesson waits behind the page and starts from its first step on Next (D100).
-    var watched by rememberSaveable(player.lesson.id) { mutableStateOf(false) }
-    if (videos.isNotEmpty() && !watched && state.phase != LessonPhase.DONE && state.step !is LessonStep.Watch) {
-        LaunchedEffect(player) { player.holdForVideo() }
-        WatchPage(
-            state, state.lessonTitle, videos, plain = PlainMoves.appliesTo(player.course),
-            onStart = {
-                watched = true
-                player.startAfterVideo()
-            },
-            onBack = onBack, onPreviousLesson = onPreviousLesson, modifier = modifier,
-        )
-        return
-    }
     if (state.phase != LessonPhase.DONE && state.step !is LessonStep.Watch) {
-        // On the first step, Back returns to the lesson's video when it has one (D100).
-        BoardStep(player, state, settings, onFeedback, onBack, onPreviousLesson, modifier, onVideo = { watched = false }.takeIf { videos.isNotEmpty() })
+        BoardStep(player, state, settings, onFeedback, onBack, onPreviousLesson, modifier)
         return
     }
     if (state.phase == LessonPhase.DONE) {
         DonePage(state, settings, onNextLesson, onPreviousLesson, onReplay, onBack, onPractise, onRelatedPuzzles, onTrain, modifier)
-    } else if (videos.isEmpty()) {
-        // No video yet: no placeholder page, straight to the board.
+    } else {
+        // A lesson's "watch" step was for a video; the app has none, so go straight to the board.
         LaunchedEffect(state.step) { player.next() }
         CtScreenBackground(modifier) {}
-    } else {
-        WatchPage(state, (state.step as LessonStep.Watch).title, videos, plain = PlainMoves.appliesTo(player.course), onStart = player::next, onBack = onBack, onPreviousLesson = onPreviousLesson, modifier = modifier)
     }
 }
 
 /**
- * What the coach says on a step (D98): "Correct!" or "Your turn" first, unless the step's own
+ * What the panel says on a step (D98): "Correct!" or "Your turn" first, unless the step's own
  * sentence already starts that way, then the sentence.
  */
 internal fun lessonLine(label: String?, coachText: String): String {
@@ -189,7 +155,6 @@ private fun BoardStep(
     onBack: () -> Unit,
     onPreviousLesson: (String) -> Unit,
     modifier: Modifier,
-    onVideo: (() -> Unit)? = null,
 ) {
     val side = if (state.orientation == PieceColor.WHITE) "White" else "Black"
     val label = when {
@@ -215,11 +180,11 @@ private fun BoardStep(
         onBack = onBack,
         modifier = modifier,
         progress = if (state.stepCount == 0) 0f else (state.stepIndex + 1f) / state.stepCount,
-        // The talking coach, as on every board screen (D98); the eval goes under the board.
+        // The explanation; the eval goes under the board.
         zone = {
             val words = lessonLine(label, state.coachText).let { if (plain) PlainMoves.soften(it) else it }
             val talk = rememberTalk(listOf(TalkLine("${state.stepIndex}:$label:$words".hashCode(), words)), key = state.lessonTitle)
-            Talk(avatar = { CtMascotArt(settings.mascot, height = 76.dp) }, lines = talk, maxLines = 7)
+            Talk(lines = talk, maxLines = 7)
         },
         under = {
             if (state.evalCp != null || state.evalMate != null) {
@@ -243,8 +208,6 @@ private fun BoardStep(
         controls = {
             if (state.stepIndex > 0) {
                 CtControl(Icons.AutoMirrored.Rounded.ArrowBack, "Back", description = "Previous step", onClick = player::back)
-            } else if (onVideo != null) {
-                CtControl(Icons.AutoMirrored.Rounded.ArrowBack, "Back", description = "Back to the video", onClick = onVideo)
             } else {
                 PreviousLessonButton(state, onPreviousLesson)
             }
@@ -293,61 +256,6 @@ private fun RowScope.PreviousLessonButton(state: LessonPlayerState, onPreviousLe
     )
 }
 
-/**
- * The lesson's first page (D99): the lesson's own video plays here, with what it teaches; when the
- * lesson has more than one, the others sit under it and a tap swaps them in. Next goes to the board.
- */
-@Composable
-private fun WatchPage(
-    state: LessonPlayerState,
-    heading: String,
-    videos: List<LessonVideo>,
-    plain: Boolean,
-    onStart: () -> Unit,
-    onBack: () -> Unit,
-    onPreviousLesson: (String) -> Unit,
-    modifier: Modifier,
-) {
-    var shown by rememberSaveable(videos) { mutableStateOf(0) }
-    val video = videos[shown.coerceIn(videos.indices)]
-    CtActionPage(
-        title = state.courseTitle,
-        onBack = onBack,
-        modifier = modifier,
-        bottom = {
-            PreviousLessonIcon(state, onPreviousLesson)
-            CtButton(text = "Next", onClick = onStart, modifier = Modifier.weight(1f))
-        },
-    ) {
-        VideoFrame(video, autoplay = false, modifier = Modifier.fillMaxWidth())
-        Text(heading.let { if (plain) PlainMoves.soften(it) else it }, style = CtType.Headline, modifier = Modifier.padding(top = CtSpacing.lg))
-        Text(video.why.ifBlank { "Watch the video, then try it on the board." }, style = CtType.Body.copy(color = CtColors.Text2), modifier = Modifier.padding(top = CtSpacing.xs))
-        videos.forEachIndexed { i, other ->
-            if (i != shown) OtherVideo(other, onClick = { shown = i }, modifier = Modifier.padding(top = CtSpacing.md))
-        }
-    }
-}
-
-/** Another video of the same lesson: its picture, title and channel; a tap plays it above. */
-@Composable
-private fun OtherVideo(video: LessonVideo, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(CtShapes.CardSmall)
-            .ctPressable(onClickLabel = "Play this video", onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = "${video.title}, ${video.channel}, ${video.minutes} minutes" },
-        horizontalArrangement = Arrangement.spacedBy(CtSpacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        VideoThumbnail(video, Modifier.width(128.dp), playMark = false)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(video.title, style = CtType.Label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(video.channel, style = CtType.Caption.copy(color = CtColors.Text2), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
 /** The lesson's last page: the coach, the XP earned, a dot per challenge (filled when solved first time), and where to go next. */
 @Composable
 private fun DonePage(
@@ -380,18 +288,14 @@ private fun DonePage(
         },
     ) {
         Column(Modifier.fillMaxWidth().padding(top = CtSpacing.xl), horizontalAlignment = Alignment.CenterHorizontally) {
-            CtMascotArt(mascot = settings.mascot, mood = MascotMood.PROUD, height = 140.dp, modifier = Modifier.size(140.dp))
+            CtMetalIcon(Icons.Rounded.CheckCircle, size = 88.dp)
             Text(
                 text = settings.playerName.ifBlank { null }?.let { "Well done, $it" } ?: "Lesson complete",
                 style = CtType.Display,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = CtSpacing.md),
             )
-            when {
-                completion == null -> Text("Saving…", style = CtType.Caption)
-                completion.xp > 0 -> Text("+${completion.xp} XP", style = CtType.BigNumber.copy(color = CtColors.Accent))
-                else -> Text("Practice round", style = CtType.Caption)
-            }
+            if (completion == null) Text("Saving…", style = CtType.Caption)
             if (result != null && result.challenges.isNotEmpty()) {
                 Row(
                     modifier = Modifier.padding(top = CtSpacing.sm).semantics(mergeDescendants = true) {

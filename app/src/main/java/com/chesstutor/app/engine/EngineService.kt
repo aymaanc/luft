@@ -38,6 +38,16 @@ interface EngineService {
      */
     suspend fun analyseWithin(fen: String, lines: Int, depth: Int, movetimeMs: Int): List<EngineLine> = analyseToDepth(fen, lines, depth)
 
+    /**
+     * [analyseWithin], also told the lines found so far each time the search gets deeper, so a page
+     * can show that it is still thinking. An engine that cannot say only gives the final answer.
+     */
+    suspend fun analyseLive(fen: String, lines: Int, depth: Int, movetimeMs: Int, onProgress: (List<EngineLine>) -> Unit): List<EngineLine> =
+        analyseWithin(fen, lines, depth, movetimeMs)
+
+    /** Stockfish 11's named scores (king safety, pawns and so on) for each of [fens], null where there are none. */
+    suspend fun terms(fens: List<String>): List<PositionTerms?> = fens.map { null }
+
     /** A move for a bot playing at [elo]. */
     suspend fun botMove(fen: String, elo: Int): MoveChoice?
 
@@ -46,7 +56,7 @@ interface EngineService {
 }
 
 /** [EngineService] backed by the app's [ChessEngineManager]. */
-class ManagerEngineService(private val manager: ChessEngineManager) : EngineService {
+class ManagerEngineService(private val manager: ChessEngineManager, private val termsReader: TermsReader? = null) : EngineService {
     override val status: StateFlow<EngineStatus> get() = manager.engineStatus
 
     override suspend fun bestMove(fen: String, movetimeMs: Int): MoveChoice? =
@@ -69,6 +79,13 @@ class ManagerEngineService(private val manager: ChessEngineManager) : EngineServ
         val analysis = manager.analyseLinesWithin(fen, lines.coerceAtLeast(1), depth.coerceAtLeast(1), movetimeMs.coerceAtLeast(1)) ?: return emptyList()
         return linesOf(analysis)
     }
+
+    override suspend fun analyseLive(fen: String, lines: Int, depth: Int, movetimeMs: Int, onProgress: (List<EngineLine>) -> Unit): List<EngineLine> {
+        val analysis = manager.analyseLinesWithin(fen, lines.coerceAtLeast(1), depth.coerceAtLeast(1), movetimeMs.coerceAtLeast(1), onProgress) ?: return emptyList()
+        return linesOf(analysis)
+    }
+
+    override suspend fun terms(fens: List<String>): List<PositionTerms?> = termsReader?.read(fens) ?: super.terms(fens)
 
     override suspend fun botMove(fen: String, elo: Int): MoveChoice? =
         manager.calculateBotMove(fen = fen, elo = elo)

@@ -123,9 +123,9 @@ internal fun ResultSquare(outcome: GameOutcome, size: Dp = 32.dp) {
     }
 }
 
-/** A bot by its name; an online opponent by "@name". */
+/** A bot or a player from a PGN by name; an online opponent by "@name". */
 internal fun opponentName(game: GameSummary): String =
-    if (game.source == GameSource.ARENA) game.opponent else "@${game.opponent}"
+    if (game.source == GameSource.ARENA || game.source == GameSource.IMPORTED) game.opponent else "@${game.opponent}"
 
 /** "Italian Game, today". */
 internal fun gameLine(game: GameSummary, now: Long, zone: ZoneId = ZoneId.systemDefault()): String {

@@ -6,7 +6,6 @@ import com.chesstutor.app.data.learn.InMemoryLessonProgressRepository
 import com.chesstutor.app.domain.learn.Lesson
 import com.chesstutor.app.domain.learn.LessonParser
 import com.chesstutor.app.domain.learn.LessonPhase
-import com.chesstutor.app.domain.learn.LessonXp
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -95,9 +94,8 @@ class LessonPlayerTest {
         val done = p.state.value
         assertEquals(LessonPhase.DONE, done.phase)
         assertNotNull(done.completion)
-        // The only challenge was solved cleanly, so the perfect bonus comes on top.
-        assertEquals(Lesson.DEFAULT_XP + LessonXp.PERFECT_BONUS, done.completion!!.xp)
-        assertEquals(listOf(Lesson.DEFAULT_XP + LessonXp.PERFECT_BONUS), repo.xpAwards)
+        // The only challenge was solved cleanly.
+        assertTrue(done.completion!!.newlyPerfect)
         assertTrue(repo.get("l")!!.completed)
         assertEquals(0, repo.get("l")!!.stepIndex)
     }
@@ -125,21 +123,5 @@ class LessonPlayerTest {
         assertEquals("the board jumps back to the start", null, p.board.state.value.lastMove)
         settle()
         assertEquals("e2e4", p.board.state.value.lastMove?.uci)
-    }
-
-    @Test
-    fun theLessonWaitsBehindItsVideoAndStartsFromTheTopAfter() = runTest {
-        // Auto-advance on, as in the app: the first step would move on by itself after reading time.
-        val p = LessonPlayer(course, lesson, InMemoryLessonProgressRepository(), backgroundScope, timing = timing.copy(autoAdvance = true))
-        p.start()
-        p.holdForVideo()
-        settle(20_000)
-        assertEquals("nothing moved on while the video showed", 0, p.state.value.stepIndex)
-        p.startAfterVideo()
-        settle()
-        assertEquals(0, p.state.value.stepIndex)
-        assertEquals("the first step plays again", "e2e4", p.board.state.value.lastMove?.uci)
-        settle(20_000)
-        assertTrue("after the video it moves on again", p.state.value.stepIndex > 0)
     }
 }

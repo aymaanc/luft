@@ -35,17 +35,20 @@ class PuzzleAssetLoaderTest {
         assertTrue(first.moves.size >= 2)
     }
 
-    /** Pack v2: every line parses, it covers the level path, and the alternatives come through. */
+    /** Pack v2: every line parses, it covers every rating Practise serves, and the alternatives come through. */
     @Test
     fun bundledPackV2_parsesFullyAndCarriesAlternatives() = runBlocking {
         val pack = PuzzleAssetLoader(context).load()
         assertEquals("no line may be dropped by the parser", 0, pack.skippedLines)
         assertTrue("expected the v2 pack (13,485 puzzles), found ${pack.size}", pack.size >= 13_000)
         assertTrue(pack.puzzles.any { it.alternatives.isNotEmpty() })
-        // Every level of the path has puzzles near its rating.
-        (1..50).forEach { level ->
-            val levelPuzzles = com.chesstutor.app.domain.puzzle.PuzzleLevels.puzzlesFor(level, 0, pack)
-            assertEquals("level $level", 5, levelPuzzles.size)
+        // Practise finds a varied run near any rating from 400 to 2400.
+        (400..2400 step 100).forEach { rating ->
+            val mix = com.chesstutor.app.domain.puzzle.PractiseSelector(pack, avoid = emptySet(), seed = rating.toLong())
+            val run = List(20) { mix.next(rating)!! }
+            assertTrue("near $rating: ${run.map { it.rating }}", run.all { kotlin.math.abs(it.rating - rating) <= 200 })
+            assertEquals("no repeats at $rating", 20, run.map { it.id }.toSet().size)
+            assertTrue("mixed goals at $rating", run.map { com.chesstutor.app.domain.puzzle.PuzzleGoal.of(it) }.toSet().size >= 3)
         }
         // Every puzzle can be set up (its opening and first solution move are legal).
         val unplayable = pack.puzzles.count { com.chesstutor.app.domain.puzzle.PuzzleSession.start(it) == null }

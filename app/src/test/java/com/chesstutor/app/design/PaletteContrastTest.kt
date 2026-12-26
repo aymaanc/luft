@@ -7,7 +7,7 @@ import org.junit.Test
 
 class PaletteContrastTest {
 
-    private fun name(p: CtPalette) = "${p.theme.label} ${if (p.dark) "dark" else "light"}"
+    private fun name(p: CtPalette) = if (p.dark) "dark" else "light"
 
     @Test
     fun everyAllowedTextPairingMeetsWcagAAInEveryThemeAndMode() {
@@ -48,29 +48,22 @@ class PaletteContrastTest {
     }
 
     @Test
-    fun everyThemeHasALightAndADarkPalette() {
-        assertEquals(AppTheme.entries.size * 2, Palette.ALL.size)
-        AppTheme.entries.forEach { theme ->
-            listOf(false, true).forEach { dark ->
-                val p = Palette.of(theme, dark)
-                assertEquals(theme, p.theme)
-                assertEquals(dark, p.dark)
-                val bgLum = Palette.relativeLuminance(p.bg)
-                if (dark) assertTrue("${name(p)} background must be dark", bgLum < 0.05) else assertTrue("${name(p)} background must be light", bgLum > 0.75)
-            }
+    fun thereIsALightAndADarkPalette() {
+        listOf(false, true).forEach { dark ->
+            val p = Palette.of(dark)
+            assertEquals(dark, p.dark)
+            val bgLum = Palette.relativeLuminance(p.bg)
+            if (dark) assertTrue("the dark background must be dark", bgLum < 0.05) else assertTrue("the light background must be light", bgLum > 0.75)
         }
     }
 
     @Test
-    fun monoIsTheDefaultAndTheAppFollowsThePhone() {
-        assertEquals(AppTheme.MONO, AppTheme.DEFAULT)
+    fun theAppFollowsThePhone() {
         assertEquals(Appearance.SYSTEM, Appearance.DEFAULT)
         assertTrue(Appearance.SYSTEM.isDark(systemDark = true))
         assertFalse(Appearance.SYSTEM.isDark(systemDark = false))
         assertFalse(Appearance.LIGHT.isDark(systemDark = true))
         assertTrue(Appearance.DARK.isDark(systemDark = false))
-        assertEquals(AppTheme.MONO, AppTheme.fromName("nonsense"))
-        assertEquals(AppTheme.MONO, AppTheme.fromName("MONO"))
         assertEquals(Appearance.SYSTEM, Appearance.fromName(null))
     }
 

@@ -1,4 +1,4 @@
-# ProGuard / R8 rules for Chess Tutor.
+# ProGuard / R8 rules for Luft.
 #
 # R8 (minify + shrink resources) is ON for release builds. Compose, Room, OkHttp, Moshi and
 # coroutines ship their own consumer rules, so only app-specific needs live here.

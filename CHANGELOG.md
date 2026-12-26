@@ -2,6 +2,22 @@
 
 Each release's notes on GitHub come from its section here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Luft 1.0.0]
+
+The first release of Luft, a modified version of Chess Tutor 1.2.0.
+
+- Works fully offline: no internet permission, accounts, imports from websites, videos or in-app updates.
+- Two versions: Full with Stockfish 19, and Lite with Stockfish 11 for older phones.
+- Every move is explained, simply or in detail, with what it threatens, what it changes and how the better move compares.
+- Explanations, grades, a blunder warning and opening moves while you play, each off until you want it.
+- Show why and Retry in game reviews, and a coach that names the mistakes that cost you most.
+- PGN import, square names on the board, and Explore that knows which side is yours.
+- Taken out: experience points, badges, talking coaches, bot chat, Chess960, extra themes and sounds.
+
+# Chess Tutor
+
+Everything below is the history of Chess Tutor, which Luft is built on.
+
 ## [1.2.0] - 2026-11-19
 
 ### Openings

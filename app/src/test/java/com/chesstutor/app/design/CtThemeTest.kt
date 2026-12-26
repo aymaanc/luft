@@ -4,7 +4,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.chesstutor.app.ui.theme.InterFontFamily
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -14,7 +13,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** [CtTheme] hands the chosen theme and mode to screens and to Material components alike. */
+/** [CtTheme] hands the chosen mode to screens and to Material components alike. */
 @RunWith(AndroidJUnit4::class)
 class CtThemeTest {
 
@@ -23,10 +22,10 @@ class CtThemeTest {
 
     private data class Seen(val bg: Color, val text: Color, val gold: Color, val materialBg: Color, val headline: Color)
 
-    private fun seenIn(theme: AppTheme, appearance: Appearance): Seen {
+    private fun seenIn(appearance: Appearance): Seen {
         var seen: Seen? = null
         compose.setContent {
-            CtTheme(theme = theme, appearance = appearance) {
+            CtTheme(appearance = appearance) {
                 seen = Seen(CtColors.Bg, CtColors.Text, CtColors.Gold, MaterialTheme.colorScheme.background, CtType.Headline.color)
             }
         }
@@ -35,27 +34,22 @@ class CtThemeTest {
     }
 
     @Test
-    fun theChosenThemeAndModeReachEveryReader() {
-        val p = Palette.MONO_DARK
+    fun theChosenModeReachesEveryReader() {
+        val p = Palette.DARK
         assertEquals(
             Seen(Color(p.bg), Color(p.text), Color(p.accent), Color(p.bg), Color(p.text)),
-            seenIn(AppTheme.MONO, Appearance.DARK),
+            seenIn(Appearance.DARK),
         )
     }
 
     @Test
     fun lightModeUsesTheLightPalette() {
-        assertEquals(Color(Palette.PARCHMENT_LIGHT.bg), seenIn(AppTheme.PARCHMENT, Appearance.LIGHT).bg)
-    }
-
-    @Test
-    fun eachThemeHasItsOwnColours() {
-        assertEquals(Color(Palette.SLATE_LIGHT.text), seenIn(AppTheme.SLATE, Appearance.LIGHT).text)
+        assertEquals(Color(Palette.LIGHT.bg), seenIn(Appearance.LIGHT).bg)
     }
 
     @Test
     fun theTypeScaleFollowsTheDesignLanguage() {
-        val type = CtTypeScale(CtColorScheme(Palette.PARCHMENT_LIGHT))
+        val type = CtTypeScale(CtColorScheme(Palette.LIGHT))
         val headings = listOf(type.display, type.headline, type.topBar, type.title, type.number, type.bigNumber)
         headings.forEach {
             assertEquals(GroteskFontFamily, it.fontFamily)

@@ -1,5 +1,11 @@
 package com.chesstutor.app.di
 
+import com.chesstutor.app.engine.TermsReader
+import com.chesstutor.app.data.settings.ReviewDepth
+import com.chesstutor.app.data.settings.AppSettings
+import com.chesstutor.app.engine.PhoneClass
+import com.chesstutor.app.engine.NativeEngineConfig
+import com.chesstutor.app.BuildConfig
 import kotlinx.coroutines.flow.Flow
 import android.content.Context
 import android.util.Log
@@ -21,11 +27,9 @@ import com.chesstutor.app.data.repertoire.RepertoireAssetLoader
 import com.chesstutor.app.data.repertoire.RoomRepertoireProgressRepository
 import com.chesstutor.app.data.repository.GameRepository
 import com.chesstutor.app.data.repository.RoomGameRepository
-import com.chesstutor.app.data.repository.RatingRepository
 import com.chesstutor.app.data.repository.LearningRepository
 import com.chesstutor.app.data.repository.RoomLearningRepository
 import com.chesstutor.app.data.repository.ReviewRepository
-import com.chesstutor.app.data.repository.RoomRatingRepository
 import com.chesstutor.app.data.repository.RoomReviewRepository
 import com.chesstutor.app.data.settings.DataStoreSettingsStore
 import com.chesstutor.app.data.settings.SettingsStore
@@ -43,7 +47,6 @@ import com.chesstutor.app.engine.ManagerEngineService
 import com.chesstutor.app.engine.ChessEngineManager
 import com.chesstutor.app.engine.EngineClient
 import com.chesstutor.app.engine.LocalFallbackEngineClient
-import com.chesstutor.app.engine.OnlineStockfishEngineClient
 import com.chesstutor.app.engine.StockfishProcessEngineClient
 import java.io.File
 
@@ -53,9 +56,6 @@ object AppContainer {
 
     @Volatile
     private var repositoryInstance: ReviewRepository? = null
-
-    @Volatile
-    private var ratingRepositoryInstance: RatingRepository? = null
 
     @Volatile
     private var learningRepositoryInstance: LearningRepository? = null
@@ -76,21 +76,13 @@ object AppContainer {
     private var settingsStoreInstance: SettingsStore? = null
 
     /** Player settings (DataStore). One instance per process, as DataStore requires. */
-    @Volatile
-    private var updateCenterInstance: com.chesstutor.app.data.update.UpdateCenter? = null
-
-    /** In-app updates from GitHub releases (D88); does nothing in test builds. */
-    fun provideUpdateCenter(context: Context): com.chesstutor.app.data.update.UpdateCenter {
-        return updateCenterInstance ?: synchronized(this) {
-            updateCenterInstance ?: com.chesstutor.app.data.update.UpdateCenter(context.applicationContext, appScope).also {
-                updateCenterInstance = it
-            }
-        }
-    }
-
     fun provideSettingsStore(context: Context): SettingsStore {
         return settingsStoreInstance ?: synchronized(this) {
-            settingsStoreInstance ?: DataStoreSettingsStore(context.applicationContext).also {
+            settingsStoreInstance ?: DataStoreSettingsStore(
+                context.applicationContext,
+                // A slow phone reviews a game in about a minute unless the player asks for more.
+                AppSettings(reviewDepth = if (PhoneClass.isModest(context)) ReviewDepth.FAST else ReviewDepth.NORMAL),
+            ).also {
                 settingsStoreInstance = it
             }
         }
@@ -268,7 +260,10 @@ object AppContainer {
 
     /** The engine API for new features (plan section 4.4). */
     fun provideEngineService(context: Context): EngineService =
-        ManagerEngineService(provideChessEngineManager(context))
+        ManagerEngineService(
+            provideChessEngineManager(context),
+            TermsReader(File(context.applicationContext.applicationInfo.nativeLibraryDir, BuildConfig.TERMS_ENGINE).absolutePath),
+        )
 
     fun provideSoundManager(context: Context): com.chesstutor.app.audio.ChessSoundManager {
         return soundManagerInstance ?: synchronized(this) {
@@ -305,34 +300,26 @@ object AppContainer {
         }
     }
 
-    fun provideRatingRepository(context: Context): RatingRepository {
-        return ratingRepositoryInstance ?: synchronized(this) {
-            val db = AppDatabase.getInstance(context)
-            val repo = RoomRatingRepository(db.linkedProfileDao())
-            ratingRepositoryInstance = repo
-            repo
-        }
-    }
-
     @Volatile
     var engineResolutionDiagnostic: String =
-        "On-device Stockfish first; online engine second; built-in Lite engine last"
+        "On-device Stockfish first; built-in backup engine second"
         private set
 
     fun provideEngineClient(context: Context): EngineClient {
         return engineClientInstance ?: synchronized(this) {
-            val deterministicFallback = LocalFallbackEngineClient()
-            val cloudFallback = OnlineStockfishEngineClient(fallback = deterministicFallback)
-            // Settings > Engine can turn the online engine off; follow it for the life of the process.
-            val settings = provideSettingsStore(context).settings
-            appScope.launch { settings.collect { cloudFallback.enabled = it.onlineEngine } }
             val nativeLibFile = File(context.applicationContext.applicationInfo.nativeLibraryDir, "libstockfish.so")
             val primaryClient = StockfishProcessEngineClient(
                 binaryPath = nativeLibFile.absolutePath,
-                fallbackClient = cloudFallback
+                fallbackClient = LocalFallbackEngineClient(),
+                config = NativeEngineConfig.forPhone(
+                    modest = PhoneClass.isModest(context),
+                    minUciElo = BuildConfig.MIN_UCI_ELO,
+                    maxUciElo = BuildConfig.MAX_UCI_ELO,
+                    hasNetwork = BuildConfig.ENGINE_HAS_NETWORK,
+                ),
             )
             engineResolutionDiagnostic =
-                "Engine: on-device Stockfish, with online and Lite engine fallbacks"
+                "Engine: on-device Stockfish, with the built-in backup engine behind it"
             runCatching { Log.i("AppContainer", engineResolutionDiagnostic) }
             engineClientInstance = primaryClient
             primaryClient

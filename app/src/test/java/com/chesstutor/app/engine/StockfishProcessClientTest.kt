@@ -60,6 +60,34 @@ class StockfishProcessClientTest {
         assertEquals(-25, result.centipawns)
     }
 
+    /** Lines found so far are told once per depth, from White's side, and only by the search that asked. */
+    @Test
+    fun aSearchReportsItsProgressAsItGetsDeeper() = runBlocking {
+        val launcher = FakeLauncher {
+            FakeStockfishProcess { command ->
+                if (command.startsWith("go")) {
+                    emit(
+                        "info depth 5 multipv 1 score cp 30 nodes 1 pv e7e5", "info depth 5 multipv 2 score cp 10 nodes 1 pv c7c5",
+                        "info depth 6 multipv 1 score cp 40 lowerbound nodes 1 pv c7c5",
+                        "info depth 6 multipv 1 score cp 45 nodes 1 pv c7c5 g1f3", "info depth 6 multipv 2 score cp 30 nodes 1 pv e7e5",
+                        "bestmove c7c5",
+                    )
+                } else {
+                    defaultScript(command)
+                }
+            }
+        }
+        val engine = client(launcher)
+        val seen = java.util.concurrent.CopyOnWriteArrayList<List<EngineLine>>()
+        engine.analyze(AnalysisRequest(requestId = 5, fen = afterE4, movetimeMs = 50, multiPv = 2, onProgress = { seen += it }))
+        assertEquals(listOf(5, 6), seen.map { it.first().depth })
+        assertEquals("a better move was found on the way", listOf("e7e5", "c7c5"), seen.map { it.first().firstMove })
+        assertEquals(-45, seen.last().first().centipawns)
+        assertEquals("the same move is not listed twice", 1, seen.last().count { it.firstMove == "c7c5" })
+        engine.analyze(AnalysisRequest(requestId = 6, fen = afterE4, movetimeMs = 50, multiPv = 2))
+        assertEquals("a search nobody watches reports to nobody", 2, seen.size)
+    }
+
     @Test
     fun aGivenUpSearchsLateLinesNeverScoreTheNextPosition() = runBlocking {
         var goes = 0
@@ -95,7 +123,7 @@ class StockfishProcessClientTest {
     fun chess960PositionsSwitchStockfishToChess960AndBackOnlyWhenNeeded() = runBlocking {
         val launcher = FakeLauncher()
         val engine = client(launcher)
-        val shuffled = com.chesstutor.app.core.Chess960.startFen(3)
+        val shuffled = com.chesstutor.app.core.Chess960Starts.startFen(3)
         engine.analyze(AnalysisRequest(requestId = 10, fen = shuffled, movetimeMs = 50))
         engine.analyze(AnalysisRequest(requestId = 11, fen = shuffled, movetimeMs = 50))
         engine.analyze(AnalysisRequest(requestId = 12, fen = startFen, movetimeMs = 50))

@@ -305,9 +305,9 @@ class StockfishProcessEngineClient(
                     send(current, "setoption name UCI_LimitStrength value false")
                     send(current, "setoption name Skill Level value 20")
                 }
-                wantedElo >= MIN_UCI_ELO -> {
+                wantedElo >= config.minUciElo -> {
                     send(current, "setoption name UCI_LimitStrength value true")
-                    send(current, "setoption name UCI_Elo value ${wantedElo.coerceIn(MIN_UCI_ELO, MAX_UCI_ELO)}")
+                    send(current, "setoption name UCI_Elo value ${wantedElo.coerceIn(config.minUciElo, config.maxUciElo)}")
                 }
                 else -> {
                     // Below Stockfish's UCI_Elo floor: use Skill Level 0..5 instead.
@@ -369,6 +369,7 @@ class StockfishProcessEngineClient(
             depth = answer?.depth,
             elapsedMs = elapsed,
             problem = problem,
+            expectsNetwork = config.hasNetwork,
         )
     }
 
@@ -390,8 +391,10 @@ class StockfishProcessEngineClient(
         // Decide first, before waking anyone: did the engine die on its own?
         val diedOnItsOwn = !owner.intentionalShutdown && session === owner
         if (diedOnItsOwn) owner.failureRecorded = true
-        failWaiters(owner, IOException("Stockfish process exited"))
-        if (!diedOnItsOwn) return
+        if (!diedOnItsOwn) {
+            failWaiters(owner, IOException("Stockfish process exited"))
+            return
+        }
 
         synchronized(searchLock) {
             // Never clear a newer session that may have started meanwhile.
@@ -403,6 +406,8 @@ class StockfishProcessEngineClient(
         recordNativeFailure(
             if (critical != null) "Stockfish stopped: $critical" else "Stockfish stopped unexpectedly"
         )
+        // Only now, so whoever was waiting finds the failure already recorded.
+        failWaiters(owner, IOException("Stockfish process exited"))
 
         val (pending, request) = synchronized(searchLock) {
             val p = pendingResult
@@ -470,7 +475,7 @@ class StockfishProcessEngineClient(
         }
         val scored = info.centipawns != null || info.mateInMoves != null
         if (!scored) return
-        synchronized(searchLock) {
+        val report = synchronized(searchLock) {
             // A search given up earlier still prints until its bestmove: its lines belong to another
             // position (perhaps the other side to move) and must not score this one (D107).
             if (activeRequest == null || staleBestMovesToIgnore > 0) return
@@ -480,7 +485,23 @@ class StockfishProcessEngineClient(
             if (!info.isBound || existing == null || existing.isBound) {
                 latestInfoByPv[info.multiPv] = info
             }
+            // The best line comes first at each new depth.
+            activeRequest?.takeIf { it.onProgress != null && info.multiPv == 1 && !info.isBound && info.pv.isNotEmpty() }?.let { it to latestInfoByPv.toMap() }
         }
+        report?.let { (request, infos) -> reportProgress(request, infos) }
+    }
+
+    private fun reportProgress(request: AnalysisRequest, infos: Map<Int, UciInfoLine>) {
+        val main = infos[1] ?: return
+        val found = linesOf(infos).distinctBy { it.firstMove }.mapIndexed { i, line -> line.copy(rank = i + 1) }
+        runCatching {
+            val raw = PositionAnalysis(request.requestId, main.pv.first(), main.centipawns, main.mateInMoves, main.pv, main.depth, found, EngineSource.NATIVE)
+            EngineResultValidator.validate(request = request, analysis = raw, scorePerspective = EngineResultValidator.ScorePerspective.SIDE_TO_MOVE)
+        }.onSuccess { request.onProgress?.invoke(ManagerEngineService.linesOf(it)) }
+    }
+
+    private fun linesOf(infos: Map<Int, UciInfoLine>): List<EngineLine> = infos.toSortedMap().map { (rank, info) ->
+        EngineLine(rank = rank, moves = info.pv, centipawns = info.centipawns, mateInMoves = info.mateInMoves, depth = info.depth)
     }
 
     private fun onBestMove(best: UciBestMove) {
@@ -500,19 +521,7 @@ class StockfishProcessEngineClient(
         val (request, deferred, infos) = captured
         try {
             val main = infos[1]
-            val lines = if (request.multiPv > 1) {
-                infos.toSortedMap().map { (rank, info) ->
-                    EngineLine(
-                        rank = rank,
-                        moves = info.pv,
-                        centipawns = info.centipawns,
-                        mateInMoves = info.mateInMoves,
-                        depth = info.depth,
-                    )
-                }
-            } else {
-                emptyList()
-            }
+            val lines = if (request.multiPv > 1) linesOf(infos) else emptyList()
             val raw = PositionAnalysis(
                 requestId = request.requestId,
                 bestMoveUci = best.moveUci ?: NO_MOVE,
@@ -617,8 +626,6 @@ class StockfishProcessEngineClient(
     }
 
     companion object {
-        const val MIN_UCI_ELO = 1320
-        const val MAX_UCI_ELO = 3190
         private const val DEFAULT_MOVETIME_MS = 150
         /** How long a stopped search has to send its best move before the Lite engine answers. */
         private const val STOP_GRACE_MS = 2_000L

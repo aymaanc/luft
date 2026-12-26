@@ -1,5 +1,6 @@
 package com.chesstutor.app.domain.account
 
+import com.chesstutor.app.core.PieceColor
 import com.chesstutor.app.core.LegalMoveGenerator
 import com.chesstutor.app.core.Position
 import com.chesstutor.app.engine.EngineLine
@@ -34,13 +35,13 @@ object ExploreJudge {
 
     /**
      * Judges [uci] played from [before] (the position, and the engine's view of it) to the
-     * engine's view of the position after it. Null when the move is not legal there.
+     * engine's view of the position after it, in words for [player]. [previous] is the position a move earlier. Null when the move is not legal there.
      */
-    fun judge(before: Position, uci: String, beforeEval: PlyEval, afterEval: PlyEval): JudgedMove? {
+    fun judge(before: Position, uci: String, beforeEval: PlyEval, afterEval: PlyEval, player: PieceColor? = null, previous: Position? = null): JudgedMove? {
         val legal = LegalMoveGenerator.generateLegalMoves(before).firstOrNull { it.uci == uci } ?: return null
         val after = LegalMoveGenerator.makeMove(before, legal)
         val review = GameReviewer.review(before.toFen(), listOf(uci), listOf(beforeEval.copy(ply = 0), afterEval.copy(ply = 1)))
         val move = review.moves.firstOrNull() ?: return null
-        return JudgedMove(move, ReviewCommentary.comment(move, afterEval.copy(ply = 1), after))
+        return JudgedMove(move, ReviewCommentary.comment(move, afterEval.copy(ply = 1), after, before = beforeEval, player = player, previous = previous))
     }
 }

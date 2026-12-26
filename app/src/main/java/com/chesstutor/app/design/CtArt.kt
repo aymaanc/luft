@@ -60,16 +60,6 @@ enum class CtScene(@param:DrawableRes val night: Int, @param:DrawableRes val day
     MIDDLEGAME(R.drawable.art_middlegame_night, R.drawable.art_middlegame_day),
     ENDGAMES(R.drawable.art_endgames_night, R.drawable.art_endgames_day),
     BLUNDERS(R.drawable.art_blunders_night, R.drawable.art_blunders_day),
-    BATTLE(R.drawable.art_battle_night, R.drawable.art_battle_day),
-    EXPLORE(R.drawable.art_explore_night, R.drawable.art_explore_day),
-    POSITION(R.drawable.art_position_night, R.drawable.art_position_day),
-    FRIEND(R.drawable.art_friend_night, R.drawable.art_friend_day),
-    RANK_PAWN(R.drawable.art_rank_pawn_night, R.drawable.art_rank_pawn_day),
-    RANK_KNIGHT(R.drawable.art_rank_knight_night, R.drawable.art_rank_knight_day),
-    RANK_BISHOP(R.drawable.art_rank_bishop_night, R.drawable.art_rank_bishop_day),
-    RANK_ROOK(R.drawable.art_rank_rook_night, R.drawable.art_rank_rook_day),
-    RANK_QUEEN(R.drawable.art_rank_queen_night, R.drawable.art_rank_queen_day),
-    RANK_KING(R.drawable.art_rank_king_night, R.drawable.art_rank_king_day),
 }
 
 /** Decoded scenes, at the size asked for, so going back to a page does not flash. */

@@ -3,30 +3,9 @@ package com.chesstutor.app.data.model
 enum class GameSource {
     ARENA,
     CHESS_COM,
-    LICHESS
-}
-
-/** How many games of each clock to import (D59): [label] when linking, [moreLabel] for "Import more" (older games). */
-enum class ImportDepth(val maxGames: Int, val label: String, val moreLabel: String) {
-    LAST_100(100, "100", "100 more"),
-    LAST_500(500, "500", "500 more"),
-    ALL(1500, "1,500", "1,500 more")
-}
-
-data class ImportProgress(
-    val importedCount: Int = 0,
-    val targetCount: Int = 100,
-    val currentPeriod: String = "",
-    val incompleteCount: Int = 0,
-    val phase: String = "Connecting...",
-    /** Months (Chess.com) or streams (Lichess) that could not be downloaded even after retrying. */
-    val failedPeriods: Int = 0,
-    /** How far along the import really is, 0 to 1, when the count of games alone would mislead. */
-    val fraction: Float? = null,
-) {
-    /** What the progress bar shows. */
-    val shownFraction: Float
-        get() = fraction ?: if (targetCount > 0) importedCount.toFloat() / targetCount else 0f
+    LICHESS,
+    /** Added from a PGN. */
+    IMPORTED,
 }
 
 data class GameRecord(

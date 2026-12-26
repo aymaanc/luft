@@ -18,7 +18,6 @@ import com.chesstutor.app.data.repository.ReviewRepository
 import com.chesstutor.app.domain.ReviewItem
 import com.chesstutor.app.domain.account.AnalysisSummary
 import com.chesstutor.app.domain.account.GameAnalysisRepository
-import com.chesstutor.app.domain.account.CloudEvals
 import com.chesstutor.app.domain.account.GameAnalyzer
 import com.chesstutor.app.domain.account.GameLibrary
 import com.chesstutor.app.domain.account.GameReview
@@ -41,9 +40,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
-import com.chesstutor.app.domain.account.AchievementInputs
-import com.chesstutor.app.domain.account.Achievements
-import com.chesstutor.app.domain.account.Badge
 import com.chesstutor.app.domain.learn.Course
 import com.chesstutor.app.domain.learn.LessonCategory
 import com.chesstutor.app.domain.learn.LessonLibrary
@@ -90,9 +86,6 @@ class TrainingSources(
     }
 }
 
-/** Account > Overview's badges. */
-data class OverviewState(val badges: List<Badge> = emptyList())
-
 /** The player's saved games, newest first, with openings named (plan section 6.4). */
 data class GamesState(
     val loading: Boolean = true,
@@ -135,8 +128,6 @@ class AccountViewModel(
     trainingSources: TrainingSources = TrainingSources(),
     /** Stockfish's depth for game reviews (Settings > Engine), read when each analysis starts. */
     private val reviewDepth: suspend () -> ReviewDepth = { ReviewDepth.NORMAL },
-    /** Deep evaluations of opening positions looked up online (Lichess), or null offline-only. */
-    private val cloud: CloudEvals? = null,
     worker: CoroutineDispatcher = Dispatchers.Default,
     private val clock: () -> Long = System::currentTimeMillis,
     /** The days the player trained in the app, for the day streak (D110). */
@@ -202,26 +193,6 @@ class AccountViewModel(
         .flowOn(worker)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
-    /** Badges for the Overview (plan 5.3), from what is already saved. */
-    val overview: StateFlow<OverviewState> = combine(
-        games,
-        reviews,
-        trainingSources.puzzleHistory,
-        stats,
-        combine(trainingSources.lessonProgress, flow { emit(runCatching { trainingSources.loadLessons() }.getOrDefault(LessonLibrary.EMPTY)) }) { progress, library -> progress to library },
-    ) { g, reviewed, puzzles, stats, (progress, library) ->
-        val inputs = AchievementInputs(
-            games = g.games,
-            analysed = g.analysed,
-            reviews = reviewed,
-            puzzles = puzzles,
-            playerLevel = stats.playerLevel.level,
-            lessonsFinished = progress.values.filter { it.completed }.associate { it.lessonId to it.completedAt },
-            lessonTitles = library.courses.flatMap { it.lessons }.associate { it.id to it.title },
-        )
-        OverviewState(Achievements.badges(inputs))
-    }.flowOn(worker).stateIn(viewModelScope, SharingStarted.Eagerly, OverviewState())
-
     init {
         viewModelScope.launch { tree.value = runCatching { loadOpenings() }.getOrDefault(OpeningTree.EMPTY) }
     }
@@ -256,7 +227,7 @@ class AccountViewModel(
                     if (again) analysis.delete(gameId)
                     val budget = reviewDepth()
                     val depth = budget.depth
-                    val analyzer = GameAnalyzer(engine, analysis, depth = depth, movetimeMs = budget.movetimeMs, clock = clock, cloud = cloud)
+                    val analyzer = GameAnalyzer(engine, analysis, depth = depth, movetimeMs = budget.movetimeMs, clock = clock)
                     analyzer.analyse(game) { done, total, deeper ->
                         mutableJobs.update { it + (gameId to AnalysisJob(done, total, waiting = false, deeper = deeper)) }
                     }
@@ -367,11 +338,10 @@ class AccountViewModel(
         private val reviews: ReviewRepository,
         private val trainingSources: TrainingSources,
         private val reviewDepth: suspend () -> ReviewDepth = { ReviewDepth.NORMAL },
-        private val cloud: CloudEvals? = null,
         private val activityDays: Flow<Set<LocalDate>> = flowOf(emptySet()),
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            AccountViewModel(repository, loadOpenings, puzzleStats, analysis, engine, reviews, trainingSources, reviewDepth = reviewDepth, cloud = cloud, activityDays = activityDays) as T
+            AccountViewModel(repository, loadOpenings, puzzleStats, analysis, engine, reviews, trainingSources, reviewDepth = reviewDepth, activityDays = activityDays) as T
     }
 }

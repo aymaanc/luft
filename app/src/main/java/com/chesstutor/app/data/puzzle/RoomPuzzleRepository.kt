@@ -2,18 +2,12 @@ package com.chesstutor.app.data.puzzle
 
 import androidx.room.withTransaction
 import com.chesstutor.app.data.local.AppDatabase
-import com.chesstutor.app.data.local.LevelProgressEntity
 import com.chesstutor.app.data.local.PuzzleAttemptEntity
 import com.chesstutor.app.data.local.PuzzleDao
 import com.chesstutor.app.data.local.PuzzleProfileEntity
 import com.chesstutor.app.data.local.ReportIssueEntity
-import com.chesstutor.app.data.local.XpEventEntity
 import com.chesstutor.app.domain.puzzle.AttemptRecord
 import com.chesstutor.app.domain.puzzle.AttemptResult
-import com.chesstutor.app.domain.puzzle.LevelProgress
-import com.chesstutor.app.domain.puzzle.LevelRun
-import com.chesstutor.app.domain.puzzle.LevelRunResult
-import com.chesstutor.app.domain.puzzle.PlayerLevel
 import com.chesstutor.app.domain.puzzle.PuzzleBookkeeping
 import com.chesstutor.app.domain.puzzle.PuzzleHistoryEntry
 import com.chesstutor.app.domain.puzzle.PuzzleProgress
@@ -59,12 +53,12 @@ class RoomPuzzleRepository(
     override suspend fun recordAttempt(record: AttemptRecord): AttemptResult = db.withTransaction {
         val profile = profileOrImport(record.puzzle.rating)
         val result = PuzzleBookkeeping.afterAttempt(profile.toProgress(emptySet()), record)
-        val attemptId = dao.insertAttempt(
+        dao.insertAttempt(
             PuzzleAttemptEntity(
                 puzzleId = record.puzzle.id,
                 puzzleRating = record.puzzle.rating,
                 mode = record.mode.name,
-                levelNumber = record.level,
+                levelNumber = null,
                 solved = record.outcome.solved,
                 clean = record.outcome.clean,
                 viaAlternative = record.outcome.viaAlternative,
@@ -74,55 +68,30 @@ class RoomPuzzleRepository(
                 elapsedMs = record.elapsedMs,
                 ratingBefore = profile.rating,
                 ratingAfter = result.progress.rating,
-                xpEarned = result.xpEarned,
+                xpEarned = 0,
                 finishedAt = record.finishedAt,
             )
         )
-        if (result.xpEarned > 0) {
-            dao.insertXp(XpEventEntity(amount = result.xpEarned, reason = "SOLVE", attemptId = attemptId, createdAt = record.finishedAt))
-        }
         dao.upsertProfile(result.progress.toEntity(legacySeen = profile.legacySeenIds, at = record.finishedAt))
         result
     }
 
-    override suspend fun recordLevelRun(run: LevelRun, finishedAt: Long): LevelRunResult = db.withTransaction {
-        val before = currentLevels()
-        val result = PuzzleBookkeeping.afterLevelRun(run, before)
-        val old = before[run.level]
-        dao.upsertLevel(
-            LevelProgressEntity(
-                levelNumber = run.level,
-                bestScore = maxOf(old?.bestScore ?: 0, run.solvedWithoutReveal),
-                passed = old?.passed == true || run.passed,
-                plays = (old?.plays ?: 0) + 1,
-                lastPlayedAt = finishedAt,
-            )
-        )
-        if (result.newlyPassed) {
-            dao.insertXp(XpEventEntity(amount = result.bonusXp, reason = if (result.worldCompleted != null) "WORLD_COMPLETED" else "LEVEL_PASSED", attemptId = null, createdAt = finishedAt))
-        }
-        result
+    override suspend fun startAt(rating: Int) = db.withTransaction {
+        val profile = profileOrImport(rating)
+        if (profile.attempts == 0) dao.upsertProfile(profile.copy(rating = rating.coerceIn(PuzzleRating.MIN, PuzzleRating.MAX), updatedAt = now()))
     }
 
-    private suspend fun currentLevels(): Map<Int, LevelProgress> =
-        dao.allLevels().map { it.toDomain() }.associateBy { it.level }
-
     override fun stats(today: () -> LocalDate): Flow<PuzzleStats> =
-        combine(dao.profileFlow(), dao.totalXp(), dao.solvedTimes()) { profile, total, times ->
+        combine(dao.profileFlow(), dao.solvedTimes()) { profile, times ->
             val days = times.mapTo(HashSet()) { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
             PuzzleStats(
                 rating = profile?.rating ?: PuzzleStats().rating,
-                totalXp = total,
-                playerLevel = PlayerLevel.fromXp(total),
                 solvedToday = today() in days,
                 cleanStreak = profile?.streak ?: 0,
                 bestStreak = profile?.bestStreak ?: 0,
                 solved = profile?.solved ?: 0,
             )
         }
-
-    override fun levelProgress(): Flow<Map<Int, LevelProgress>> =
-        dao.levelProgress().map { rows -> rows.map { it.toDomain() }.associateBy { it.level } }
 
     override suspend fun reportAnotherMove(puzzleId: String, fen: String, moveUci: String, note: String, at: Long) {
         dao.insertReport(ReportIssueEntity(puzzleId = puzzleId, fen = fen, moveUci = moveUci, note = note, createdAt = at))
@@ -159,6 +128,4 @@ class RoomPuzzleRepository(
         legacySeenIds = legacySeen,
         updatedAt = at,
     )
-
-    private fun LevelProgressEntity.toDomain() = LevelProgress(levelNumber, bestScore, passed, plays)
 }

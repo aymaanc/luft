@@ -1,5 +1,7 @@
 package com.chesstutor.app.feature.play
 
+import com.chesstutor.app.feature.account.qualityTextOnPage
+import com.chesstutor.app.domain.account.MoveQuality
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import androidx.compose.ui.draw.clipToBounds
@@ -57,10 +59,8 @@ import com.chesstutor.app.board.MoveListEntry
 import com.chesstutor.app.board.SideTones
 import com.chesstutor.app.board.formatClock
 import com.chesstutor.app.core.PieceColor
-import com.chesstutor.app.domain.bot.ChatLevel
 import com.chesstutor.app.design.CtColors
 import com.chesstutor.app.design.CtMotion
-import com.chesstutor.app.design.CtSegmented
 import com.chesstutor.app.design.CtShapes
 import com.chesstutor.app.design.CtSpacing
 import com.chesstutor.app.design.CtSpeechBubble
@@ -69,13 +69,13 @@ import com.chesstutor.app.design.CtType
 import com.chesstutor.app.design.LocalReduceMotion
 import com.chesstutor.app.design.ctPressable
 
-/** One thing a bot (or the coach) said, with who said it when two bots talk. */
-data class TalkLine(val id: Int, val text: String, val speaker: String? = null)
+/** One line of explanation above a board. */
+data class TalkLine(val id: Int, val text: String)
 
 /**
  * The last [MAX_TALK] lines said, newest last (D92): a new line joins at the bottom and the oldest
  * leaves once there are more. Each line stays the newest for at least [MIN_READ_MS] so it can be
- * read; lines that pile up meanwhile keep only each speaker's latest, and a line that repeats the
+ * read; lines that pile up meanwhile keep only the latest, and a line that repeats the
  * newest one is not said twice. A blank line is never said, so there is no empty bubble.
  * Starts again when [key] changes (a new game).
  */
@@ -91,9 +91,8 @@ fun rememberTalk(said: List<TalkLine>, key: Any?): List<TalkLine> {
         while (true) {
             val batch = mutableListOf(waiting.receive())
             while (true) batch += waiting.tryReceive().getOrNull() ?: break
-            val fresh = batch.filter { line -> batch.last { it.speaker == line.speaker } === line }
-                .filterNot { line -> lines.lastOrNull()?.let { it.text == line.text && it.speaker == line.speaker } == true }
-            if (fresh.isEmpty()) continue
+            val fresh = batch.last()
+            if (lines.lastOrNull()?.text == fresh.text) continue
             lines += fresh
             while (lines.size > MAX_TALK) lines.removeAt(0)
             delay(MIN_READ_MS)
@@ -106,13 +105,11 @@ private const val MAX_TALK = 2
 internal const val MIN_READ_MS = 1_200L
 
 /**
- * The speaker sits large at the bottom left of the zone above the board and talks to its right
- * (D92): the newest line stands just above the board, the one before it moves up, slightly faded
+ * Explanations in the zone above the board: the newest line stands just above the board, the one before it moves up, slightly faded
  * but unchanged, and a third pushes the oldest out, all sliding.
  */
 @Composable
 fun ColumnScope.Talk(
-    avatar: @Composable () -> Unit,
     lines: List<TalkLine>,
     modifier: Modifier = Modifier,
     /** How many lines the newest bubble may take; lessons explain more than games. */
@@ -126,28 +123,21 @@ fun ColumnScope.Talk(
         lines.forEach { line -> if (shown.none { it.id == line.id }) shown += line }
     }
     val newestId = lines.lastOrNull()?.id
-    Row(
-        modifier = modifier.fillMaxWidth().weight(1f),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(CtSpacing.md),
-    ) {
-        avatar()
-        // Bubbles stack up from the board; anything taller than the zone is cut off at the top.
-        Box(Modifier.weight(1f).fillMaxHeight().clipToBounds(), contentAlignment = Alignment.BottomStart) {
-            Column(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Bottom, unbounded = true)) {
-                shown.toList().forEach { line ->
-                    key(line.id) {
-                        val there = lines.any { it.id == line.id }
-                        val seen = remember { MutableTransitionState(reduceMotion) }
-                        seen.targetState = there
-                        if (!there && seen.isIdle && !seen.currentState) LaunchedEffect(Unit) { shown.remove(line) }
-                        AnimatedVisibility(
-                            visibleState = seen,
-                            enter = expandVertically(tween(move, easing = CtMotion.OverlayEase), expandFrom = Alignment.Top) + fadeIn(tween(move)),
-                            exit = shrinkVertically(tween(move, easing = CtMotion.OverlayEase), shrinkTowards = Alignment.Bottom) + fadeOut(tween(move)),
-                        ) {
-                            TalkBubble(line, newest = line.id == newestId, fade = move, maxLines = maxLines)
-                        }
+    // Bubbles stack up from the board; anything taller than the zone is cut off at the top.
+    Box(modifier.fillMaxWidth().weight(1f).clipToBounds(), contentAlignment = Alignment.BottomStart) {
+        Column(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Bottom, unbounded = true)) {
+            shown.toList().forEach { line ->
+                key(line.id) {
+                    val there = lines.any { it.id == line.id }
+                    val seen = remember { MutableTransitionState(reduceMotion) }
+                    seen.targetState = there
+                    if (!there && seen.isIdle && !seen.currentState) LaunchedEffect(Unit) { shown.remove(line) }
+                    AnimatedVisibility(
+                        visibleState = seen,
+                        enter = expandVertically(tween(move, easing = CtMotion.OverlayEase), expandFrom = Alignment.Top) + fadeIn(tween(move)),
+                        exit = shrinkVertically(tween(move, easing = CtMotion.OverlayEase), shrinkTowards = Alignment.Bottom) + fadeOut(tween(move)),
+                    ) {
+                        TalkBubble(line, newest = line.id == newestId, fade = move, maxLines = maxLines)
                     }
                 }
             }
@@ -165,8 +155,7 @@ private fun TalkBubble(line: TalkLine, newest: Boolean, fade: Int, maxLines: Int
             .alpha(alpha)
             .semantics { if (newest) liveRegion = LiveRegionMode.Polite },
     ) {
-        line.speaker?.let { Text(it, style = CtType.Caption.copy(color = CtColors.Text2), modifier = Modifier.padding(start = CtSpacing.md, bottom = 2.dp)) }
-        CtSpeechBubble(tail = if (newest) CtTail.Start else CtTail.None, color = CtColors.Surface, modifier = Modifier.fillMaxWidth()) {
+        CtSpeechBubble(tail = CtTail.None, color = CtColors.Surface, modifier = Modifier.fillMaxWidth()) {
             Text(line.text, style = CtType.BodySmall.copy(color = CtColors.Text), maxLines = maxLines, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -224,10 +213,17 @@ fun MoveStrip(
     canGoBack: Boolean,
     canGoForward: Boolean,
     modifier: Modifier = Modifier,
+    /** Live icons: each move's grade, written after it as in a review. */
+    grades: Map<Int, MoveQuality> = emptyMap(),
 ) {
     Row(modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
         StepButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous move", canGoBack, onBack)
-        BoardMoveList(entries = entries, currentPly = currentPly, onSelect = onSelect, modifier = Modifier.weight(1f), bleed = 0.dp)
+        BoardMoveList(entries = entries, currentPly = currentPly, onSelect = onSelect, modifier = Modifier.weight(1f), bleed = 0.dp, after = { ply, selected ->
+            val quality = grades[ply]
+            quality?.symbol?.takeIf { it.isNotEmpty() }?.let {
+                Text(it, style = CtType.Label.copy(color = if (selected) CtColors.OnGold else qualityTextOnPage(quality)))
+            }
+        })
         StepButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next move", canGoForward, onForward)
     }
 }
@@ -246,27 +242,23 @@ private fun StepButton(icon: ImageVector, label: String, enabled: Boolean, onCli
 }
 
 /**
- * What the Options button opens during a game (D92): flip the board, explore the position, save
- * and share once the game is over, and how much the bot talks.
+ * What the Options button opens during a game (D92): flip the board, explore the position, and
+ * save and share once the game is over.
  */
 @Composable
 fun ColumnScope.GameOptions(
-    botName: String?,
-    chatLevel: ChatLevel?,
     onFlip: () -> Unit,
     onExplore: () -> Unit,
     onShare: (() -> Unit)?,
-    onChatLevel: (ChatLevel) -> Unit,
+    /** Live icons and the opening overlay, where the game offers them. */
+    switches: @Composable ColumnScope.() -> Unit = {},
 ) {
     Text("Options", style = CtType.Headline)
     Column {
+        switches()
         OptionRow(Icons.Rounded.SwapVert, "Flip board", onFlip)
         OptionRow(Icons.Rounded.Search, "Explore this position", onExplore)
         if (onShare != null) OptionRow(Icons.Rounded.IosShare, "Save and share", onShare)
-    }
-    if (botName != null && chatLevel != null) {
-        Text("$botName talks", style = CtType.Label.copy(color = CtColors.Text2))
-        CtSegmented(options = ChatLevel.entries, selected = chatLevel, label = { it.label }, onSelect = onChatLevel)
     }
 }
 

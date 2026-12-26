@@ -1,5 +1,9 @@
 package com.chesstutor.app.feature.home
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import com.chesstutor.app.domain.bot.BotProfile
+import com.chesstutor.app.domain.bot.QuickMatchLevel
+import com.chesstutor.app.domain.bot.AnyStrength
 import java.time.LocalDate
 import com.chesstutor.app.domain.activity.ActivityDays
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -26,7 +30,6 @@ import com.chesstutor.app.data.repository.GameRepository
 import com.chesstutor.app.domain.bot.BotBrain
 import com.chesstutor.app.domain.bot.BotDraft
 import com.chesstutor.app.domain.bot.BotRepository
-import com.chesstutor.app.domain.bot.ChatLevel
 import com.chesstutor.app.domain.bot.MaiaSource
 import com.chesstutor.app.domain.bot.CustomBot
 import com.chesstutor.app.domain.account.AnalysisSummary
@@ -120,6 +123,8 @@ data class HomeUiState(
     val roster: List<RosterBot> = BotRoster.bots,
     val resume: ResumeCard? = null,
     val recommendation: PlayRecommendation? = null,
+    /** The level Quick match plays next. */
+    val matchLevel: Int = BotProfile.MIN_RATING,
     val dayStreak: Int = 0,
     val dailySolved: Boolean = false,
     val gamesPlayed: Int = 0,
@@ -173,6 +178,11 @@ class HomeViewModel(
 ) : ViewModel() {
     private val playerRating = MutableStateFlow(800)
     private val dueMistakes = MutableStateFlow(0)
+    private val matchLocked = MutableStateFlow(false)
+
+    /** Quick match's next level. Always up to date, since a finished game asks for it from the board. */
+    val matchLevel: StateFlow<Int> = combine(games.observeGames(), playerRating, matchLocked, QuickMatchLevel::next)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, QuickMatchLevel.next(emptyList(), playerRating.value, locked = false))
 
     /** The next lesson and the Training report, combined before they join the rest of Home. */
     private val learnSide: Flow<Pair<NextLesson?, TrainingReport>> = combine(
@@ -209,7 +219,8 @@ class HomeViewModel(
                 gamesPlayed = list.count { it.id.startsWith("bot_") },
                 myBots = mine,
             )
-        }.combine(combine(learnSide, dueMistakes) { side, due -> side to due }) { state, (side, due) ->
+        }.combine(matchLevel) { state, level -> state.copy(matchLevel = level) }
+        .combine(combine(learnSide, dueMistakes) { side, due -> side to due }) { state, (side, due) ->
             val (lesson, report) = side
             state.copy(
                 nextLesson = lesson,
@@ -225,14 +236,14 @@ class HomeViewModel(
                 week = ActivityDays.week(back.days, today),
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState(resume = snapshot.value?.let { s ->
-            BotRoster.byId(s.botId)?.let { s.toResumeCard(it) }
+            findBot(s.botId, emptyList())?.let { s.toResumeCard(it) }
         }))
 
     /** A roster bot or one of the player's own, by id. */
     fun findBot(id: String): RosterBot? = findBot(id, myBots.value)
 
     private fun findBot(id: String, mine: List<CustomBot>): RosterBot? =
-        BotRoster.byId(id) ?: customBot(id, mine)?.asRosterBot()
+        BotRoster.byId(id) ?: AnyStrength.byId(id) ?: customBot(id, mine)?.asRosterBot()
 
     /** The rules a bot's page starts with: the player's own bots bring their saved rules. */
     fun rulesFor(id: String): GameRules = customBot(id, myBots.value)?.rules ?: GameRules()
@@ -284,13 +295,6 @@ class HomeViewModel(
     val game: StateFlow<BotGame?> = mutableGame.asStateFlow()
     private var saver: Job? = null
 
-    private val chatLevel = MutableStateFlow(ChatLevel.SOME)
-
-    /** How chatty bots are, from the player's settings. */
-    fun setChatLevel(level: ChatLevel) {
-        chatLevel.value = level
-    }
-
     // ------------------------------------------------------------------ Watch two bots (review R6)
 
     private val mutableWatch = MutableStateFlow(WatchDraft())
@@ -319,11 +323,13 @@ class HomeViewModel(
         dueMistakes.value = count
     }
 
-    /** Quick match: the recommended bot, a random colour, the default rules. */
-    fun quickMatch() {
-        val bot = home.value.recommendation?.bot ?: BotRoster.closestTo(playerRating.value)
-        start(bot, SideChoice.RANDOM, GameRules())
+    /** Keeps Quick match at one level (Settings). */
+    fun setMatchLocked(locked: Boolean) {
+        matchLocked.value = locked
     }
+
+    /** Quick match: an opponent at the player's level, a random colour, the default rules. */
+    fun quickMatch() = start(AnyStrength.match(matchLevel.value), SideChoice.RANDOM, GameRules())
 
     fun start(bot: RosterBot, side: SideChoice, rules: GameRules, startFen: String = Position.STARTING_FEN) {
         val color = when (side) {
@@ -334,12 +340,15 @@ class HomeViewModel(
         launch(GameSetup(bot.profile, color, rules, startFen))
     }
 
-    /** The same bot and rules again, with colours swapped. */
+    /** The same bot and rules again, with colours swapped; Quick match goes on at its next level. */
     fun rematch() {
         val last = mutableGame.value ?: return
         // A battle is replayed as it was (drill it again); a game swaps colours.
         if (last.battle != null) launch(last.setup, battle = last.battle)
-        else launch(last.setup.copy(playerColor = last.setup.playerColor.opposite()))
+        else {
+            val bot = if (AnyStrength.isMatch(last.setup.bot.id)) AnyStrength.match(matchLevel.value).profile else last.setup.bot
+            launch(last.setup.copy(bot = bot, playerColor = last.setup.playerColor.opposite()))
+        }
     }
 
     // ------------------------------------------------------------------ From a position (review R4)
@@ -471,14 +480,15 @@ class HomeViewModel(
             resumeClocks = resumeFrom?.let { it.whiteMs to it.blackMs },
             battle = battle,
             random = random,
-            chatLevel = { chatLevel.value },
+            background = Dispatchers.Default,
         )
         mutableGame.value = game
         game.start()
         // Battles are short practice and watched games are not the player's: neither is saved for resuming.
         if (battle != null || setup.watch != null) return
         saver = viewModelScope.launch {
-            combine(game.session.state, game.state) { board, state -> board.moves.size to state.phase }.collect { (moves, phase) ->
+            // A held move is saved only once it is played.
+            combine(game.session.state, game.state) { _, state -> Triple(game.playedMoves.size, state.phase, state.pending != null) }.distinctUntilChanged().collect { (moves, phase) ->
                 when {
                     phase == GamePhase.OVER -> clearSaved()
                     moves > 0 && phase != GamePhase.STARTING -> save(game)
@@ -494,7 +504,7 @@ class HomeViewModel(
             playerColor = game.setup.playerColor,
             rules = game.setup.rules,
             startFen = game.setup.startFen,
-            moves = game.session.moves.map { it.uci },
+            moves = game.playedMoves,
             whiteMs = state.whiteMs,
             blackMs = state.blackMs,
             savedAt = clock(),

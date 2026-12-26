@@ -53,6 +53,12 @@ object CtBoardScreenSpec {
         val spare = max(0.dp, maxHeight - TopBarHeight - board - UnderHeight - ControlsHeight)
         return max(spare - board / 8, min(spare, MinZone))
     }
+
+    /** The height of the row under the board on a screen of this size; at least [UnderHeight] on any phone. */
+    fun underHeight(maxWidth: Dp, maxHeight: Dp): Dp {
+        val board = boardSize(maxWidth, maxHeight)
+        return maxHeight - TopBarHeight - zoneHeight(maxHeight, board) - board - ControlsHeight
+    }
 }
 
 /** Test tags, so tests can check where the board sits (D39). */
@@ -65,11 +71,11 @@ object CtBoardScreenTags {
 
 /**
  * The one layout of every board screen: games, puzzles, lessons, drills, review and analysis
- * (D39, D49). From the top: a top bar, the [zone] where the coach or the bot talks, the square
+ * (D39, D49). From the top: a top bar, the [zone] for explanations, the square
  * [board], the row [under] it and the [controls] in a fixed slot at the bottom. The board sits one
  * square above the lowest those two rows allow and the zone takes the rest, so it is at the same
  * height on every board screen of a phone and nothing above it can move it. The zone stacks up from the
- * board: long text fills it upward and scrolls inside (see [CtTutor]), and anything that spills
+ * board: long text fills it upward and scrolls inside (see [CtTextPanel]), and anything that spills
  * out of it covers the top bar but never the board, which is drawn after it. Dialogs and passing
  * messages go in [overlay], which covers instead of pushing. A [progress] fills a thin square bar
  * from edge to edge under the top bar (D99), drawn over the zone's top so the board never moves.

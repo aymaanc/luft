@@ -50,23 +50,19 @@ import com.chesstutor.app.data.settings.AppSettings
 import com.chesstutor.app.design.CtButton
 import com.chesstutor.app.design.CtButtonStyle
 import com.chesstutor.app.design.CtColors
-import com.chesstutor.app.design.CtMascotArt
 import com.chesstutor.app.design.CtScreenBackground
 import com.chesstutor.app.design.CtShapes
 import com.chesstutor.app.design.CtSpacing
 import com.chesstutor.app.design.CtType
 import com.chesstutor.app.design.ctPressable
-import com.chesstutor.app.domain.Mascot
-import com.chesstutor.app.domain.MascotMood
 import com.chesstutor.app.navigation.StartingLevel
 
 /**
- * The first run (D30, D46, mock-up round 17): a full screen shown once. The coach asks the
+ * The first run (D30, D46, mock-up round 17): a full screen shown once. It asks the
  * player's name (it can be skipped), then where to start, with three answers.
  */
 @Composable
 fun FirstRunScreen(
-    mascot: Mascot,
     pieceSet: PieceSet,
     onName: (String) -> Unit,
     onStartingLevel: (StartingLevel) -> Unit,
@@ -87,11 +83,11 @@ fun FirstRunScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(48.dp))
-            CtMascotArt(mascot = mascot, mood = if (asked) MascotMood.PROUD else MascotMood.READY, height = 150.dp, modifier = Modifier.size(150.dp))
+            Image(painterResource(PieceArt.drawable(pieceSet, Piece(PieceType.KING, PieceColor.WHITE))), contentDescription = null, modifier = Modifier.size(120.dp))
             Spacer(Modifier.height(CtSpacing.lg))
             if (!asked) {
-                Text("Hi, I'm ${mascot.displayName}", style = CtType.Display, textAlign = TextAlign.Center)
-                Text("What should I call you?", style = CtType.Body.copy(color = CtColors.Text2), textAlign = TextAlign.Center, modifier = Modifier.padding(top = CtSpacing.xs))
+                Text("Welcome to Luft", style = CtType.Display, textAlign = TextAlign.Center)
+                Text("What's your name?", style = CtType.Body.copy(color = CtColors.Text2), textAlign = TextAlign.Center, modifier = Modifier.padding(top = CtSpacing.xs))
                 Spacer(Modifier.height(CtSpacing.xl))
                 NameBox(name, onChange = { name = it.take(com.chesstutor.app.data.settings.AppSettingsCodec.MAX_PLAYER_NAME) }, onDone = { if (name.isNotBlank()) { onName(name.trim()); asked = true } })
                 Spacer(Modifier.height(CtSpacing.lg))
@@ -168,6 +164,5 @@ private fun LevelCard(level: StartingLevel, pieceSet: PieceSet, onClick: () -> U
     }
 }
 
-/** The name the app greets the player by: the one they gave, else their linked username. */
-fun greetingName(settings: AppSettings, linkedUsername: String?): String? =
-    settings.playerName.trim().ifEmpty { null } ?: linkedUsername
+/** The name the app greets the player by, or null until they give one. */
+fun greetingName(settings: AppSettings): String? = settings.playerName.trim().ifEmpty { null }

@@ -117,7 +117,7 @@ class AccessibilityTest {
     }
 
     @Test fun puzzlesHome() = check("Puzzles") {
-        PuzzlesHomeScreen(PuzzlesHomeState(loading = false, stats = PuzzleStats()), 0, onPlayLevel = {}, onOpenModes = {}, onReviewMistakes = {})
+        PuzzlesHomeScreen(PuzzlesHomeState(loading = false, stats = PuzzleStats()), 0, onPractise = {}, onOpenModes = {}, onReviewMistakes = {})
     }
 
     @Test fun puzzleModes() = check("Puzzle modes") { PuzzleModesScreen(patternsFor = { emptyList() }, actions = PuzzleModeActions({}, { _, _, _, _, _ -> }, {}, {}), onBack = {}) }
@@ -126,9 +126,9 @@ class AccessibilityTest {
         AccountScreen(state = AppUiState(), games = GamesState(loading = false), stats = PuzzleStats(), dayStreak = 0, actions = AccountActions())
     }
 
-    @Test fun settings() = check("Settings") { SettingsScreen(state = AppUiState(), accountActions = AccountActions(), actions = SettingsActions(supportUrl = "")) }
+    @Test fun settings() = check("Settings") { SettingsScreen(state = AppUiState(), actions = SettingsActions(supportUrl = "")) }
 
-    @Test fun boardSettings() = check("Board settings") { BoardSettingsScreen(settings = AppSettings(), actions = BoardSettingsActions({}, {}, {}, {}, {}, {}), onBack = {}) }
+    @Test fun boardSettings() = check("Board settings") { BoardSettingsScreen(settings = AppSettings(), actions = BoardSettingsActions({}, {}, {}, {}, {}), onBack = {}) }
 
     @Test fun licences() = check("Licences") { LicencesScreen(onBack = {}) }
 
@@ -136,7 +136,7 @@ class AccessibilityTest {
 
     @Test fun exploreSetup() = check("Explore setup") { ExploreSetupScreen(draft = ExploreDraft(), theme = AppSettings().boardTheme, onChange = {}, onStart = {}, onBack = {}) }
 
-    @Test fun botSetup() = check("Bot page") { BotSetupScreen(bot = BotRoster.bots.first(), onPlay = { _, _, _ -> }, onBack = {}) }
+    @Test fun botSetup() = check("Bot page") { BotSetupScreen(bot = BotRoster.bots.first(), onPlay = { _, _ -> }, onBack = {}) }
 
     @Test fun botBuilder() = check("Bot builder") { BotBuilderScreen(draft = BotDraft(), onChange = {}, onSave = {}, onBack = {}) }
 }

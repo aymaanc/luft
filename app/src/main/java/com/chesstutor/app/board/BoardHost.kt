@@ -94,6 +94,7 @@ fun BoardHost(
     /** Game review: the last move tinted by its quality, and the quality badge on its square. */
     lastMoveColor: Long? = null,
     badge: SquareBadge? = null,
+    badges: List<SquareBadge> = emptyList(),
     /** This side's pieces are drawn upside down, for a friend sitting across the phone. */
     turned: PieceColor? = null,
     /**
@@ -257,6 +258,7 @@ fun BoardHost(
         rings = rings,
         lastMoveColor = lastMoveColor,
         badge = badge?.takeIf { progress >= 1f },
+        badges = if (progress < 1f) emptyList() else badges,
     )
     val shakeOffset = if (checkSquare != null && shake.value < 1f) {
         val t = shake.value
@@ -367,6 +369,7 @@ fun BoardHost(
                 marks = marks,
                 motion = motion,
                 turned = turned,
+                squareNames = LocalSquareNames.current,
             )
             SquareSemantics(state, selected, shownWhiteAtBottom, cellDp.value) { square ->
                 handle(BoardInput.tap(selected, square, state.position, state.legalMoves, state.movable, autoQueen))

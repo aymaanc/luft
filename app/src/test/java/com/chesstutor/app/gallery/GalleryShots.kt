@@ -7,7 +7,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
-import com.chesstutor.app.design.AppTheme
 import com.chesstutor.app.design.Appearance
 import com.chesstutor.app.design.CtTheme
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -23,7 +22,7 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 fun ComposeContentTestRule.shootBoth(tab: String, name: String, settle: () -> Unit = {}, glass: Boolean = false, content: @Composable () -> Unit) {
     var dark by mutableStateOf(false)
     setContent {
-        CtTheme(theme = AppTheme.PARCHMENT, appearance = if (dark) Appearance.DARK else Appearance.LIGHT, reduceMotion = true, glass = glass) {
+        CtTheme(appearance = if (dark) Appearance.DARK else Appearance.LIGHT, reduceMotion = true, glass = glass) {
             // The app's own background sits behind every screen, as in AppNavHost.
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().ctAppBackground()) { content() }
         }

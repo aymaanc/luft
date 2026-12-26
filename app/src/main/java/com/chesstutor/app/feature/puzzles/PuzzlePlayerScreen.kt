@@ -1,19 +1,17 @@
 package com.chesstutor.app.feature.puzzles
 
+import androidx.compose.material.icons.rounded.CheckCircle
 import com.chesstutor.app.feature.play.rememberTalk
 import com.chesstutor.app.feature.play.TalkLine
 import com.chesstutor.app.feature.play.Talk
-import com.chesstutor.app.design.CtMascotArt
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import com.chesstutor.app.board.moveListOf
 import com.chesstutor.app.board.BoardMoveList
 import com.chesstutor.app.board.LookBackBoard
 import com.chesstutor.app.board.rememberLookBack
-import com.chesstutor.app.design.CtTutor
 import com.chesstutor.app.design.CtControl
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,15 +26,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Science
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.DropdownMenu
@@ -52,26 +44,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.chesstutor.app.board.BoardFeedback
 import com.chesstutor.app.board.BoardHost
 import com.chesstutor.app.board.MarkKind
-import com.chesstutor.app.board.PieceArt
 import com.chesstutor.app.board.SquareRing
 import com.chesstutor.app.board.formatClock
 import com.chesstutor.app.board.whiteAtBottom
-import com.chesstutor.app.core.Piece
 import com.chesstutor.app.core.PieceColor
-import com.chesstutor.app.core.PieceType
 import com.chesstutor.app.data.settings.AppSettings
 import com.chesstutor.app.design.CtBoardScreen
 import com.chesstutor.app.design.CtButton
 import com.chesstutor.app.design.CtButtonStyle
 import com.chesstutor.app.design.CtCard
-import com.chesstutor.app.design.CtIconButton
 import com.chesstutor.app.design.CtStatTile
 import com.chesstutor.app.design.CtColors
 import com.chesstutor.app.design.CtEmptyState
@@ -81,8 +68,6 @@ import com.chesstutor.app.design.CtSpacing
 import com.chesstutor.app.design.CtTopBar
 import com.chesstutor.app.design.CtType
 import com.chesstutor.app.design.ctPressable
-import com.chesstutor.app.domain.MascotMood
-import com.chesstutor.app.domain.puzzle.PuzzleLevels
 import com.chesstutor.app.domain.puzzle.PuzzleMode
 
 /**
@@ -98,7 +83,6 @@ fun PuzzlePlayerScreen(
     onFeedback: (BoardFeedback) -> Unit,
     /** Opens analysis on [fen] with [line] (the solution) as the main line. */
     onAnalyse: (fen: String, line: List<String>) -> Unit,
-    onPlayLevel: (Int) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -121,10 +105,10 @@ fun PuzzlePlayerScreen(
                         CtEmptyState(
                             icon = Icons.Rounded.Extension,
                             title = "No puzzles here",
-                            body = "There are no puzzles for this choice. Try another level or mode.",
+                            body = "There are no puzzles for this choice. Try another mode.",
                         )
                     } else {
-                        RunResult(state, onPlayLevel, onBack)
+                        RunResult(state, onBack)
                     }
                     Spacer(Modifier.height(CtSpacing.lg))
                 }
@@ -147,18 +131,12 @@ private fun Playing(
     val board = state.board ?: return
     val after = state.phase == PlayerPhase.SOLVED || state.phase == PlayerPhase.REVEALED
     val side = if (state.solverColor == PieceColor.WHITE) "White" else "Black"
-    // Who moves and what to find, in the coach's one line (D95: no status row above the board).
+    // Who moves and what to find, in one line above the board.
     val coachText = when (state.phase) {
         PlayerPhase.SOLVED -> if (state.solvedWithAlternative) "Solved: a great alternative! That move wins too." else "Correct! Well found."
         PlayerPhase.REVEALED -> if (state.showingLine) "Here is the solution." else "Not this time. Have a look at the solution."
         PlayerPhase.SETUP -> "Watch your opponent's move…"
         else -> "$side to move. ${state.prompt}"
-    }
-    val mood = when {
-        state.phase == PlayerPhase.SOLVED -> MascotMood.PROUD
-        state.phase == PlayerPhase.REVEALED -> MascotMood.KIND
-        state.hintSquare != null -> MascotMood.THINKING
-        else -> MascotMood.READY
     }
     val shown by board.state.collectAsState()
     val look = rememberLookBack(shown, key = board)
@@ -177,7 +155,7 @@ private fun Playing(
         },
         zone = {
             if (after) AfterPuzzle(player, state)
-            Talk(avatar = { CtMascotArt(settings.mascot, height = 76.dp, mood = mood) }, lines = talk)
+            Talk(lines = talk)
         },
         under = {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
@@ -241,6 +219,7 @@ private fun Playing(
 private fun RunProgress(state: PuzzlePlayerState) {
     val planned = state.plannedCount
     val remaining = state.remainingMs
+    if (state.mode == PuzzleMode.PRACTISE) return PractiseProgress(state)
     if (planned == null && remaining == null && state.maxStrikes == null) return
     val solved = state.results.count { it.solved }
     Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -267,6 +246,18 @@ private fun RunProgress(state: PuzzlePlayerState) {
             state.maxStrikes?.let { max -> Text("Strikes ${state.strikes}/$max", style = CtType.Label.copy(color = CtColors.Error)) }
             // A countdown shows tenths when time is short.
             remaining?.let { Text(formatClock(it), style = CtType.Label.copy(color = CtColors.Text)) }
+        }
+    }
+}
+
+/** Practise has no end to count towards: how many you solved, and your rating as it moves. */
+@Composable
+private fun PractiseProgress(state: PuzzlePlayerState) {
+    Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("${state.results.count { it.solved }} of ${state.results.size} solved", style = CtType.Label.copy(color = CtColors.Text2), modifier = Modifier.weight(1f))
+        state.rating?.let { rating ->
+            val delta = state.runRatingDelta
+            Text("Rating $rating, ${if (delta >= 0) "+$delta" else "$delta"}", style = CtType.Label.copy(color = CtColors.Text))
         }
     }
 }
@@ -320,6 +311,7 @@ private fun ReportMenu(enabled: Boolean, reported: Boolean, onAnalyse: (() -> Un
 /** After a puzzle: the main line when you found another way, and thanks for a report. What you earned waits for the run's end. */
 @Composable
 private fun AfterPuzzle(player: PuzzlePlayer, state: PuzzlePlayerState) {
+    if (state.fromOwnGame) Text("This position came from one of your own games.", style = CtType.Caption)
     if (state.solvedWithAlternative) {
         CtButton(
             text = "See the main line",
@@ -336,63 +328,24 @@ private fun AfterPuzzle(player: PuzzlePlayer, state: PuzzlePlayerState) {
 }
 
 @Composable
-private fun RunResult(state: PuzzlePlayerState, onPlayLevel: (Int) -> Unit, onBack: () -> Unit) {
-    val level = state.level.takeIf { state.mode == PuzzleMode.LEVEL }
-    val passed = state.levelPassed == true
+private fun RunResult(state: PuzzlePlayerState, onBack: () -> Unit) {
     CtCard(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CtSpacing.md)) {
-            Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = CtColors.Accent, modifier = Modifier.size(40.dp))
+            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = CtColors.Accent, modifier = Modifier.size(40.dp))
             Column {
-                val heading = when {
-                    level == null -> "Run complete"
-                    passed -> "Level $level passed!"
-                    else -> "So close!"
-                }
-                Text(heading, style = CtType.Headline)
+                Text("Run complete", style = CtType.Headline)
                 val solved = state.results.count { it.solved }
-                val body = when {
-                    level == null -> "You solved $solved puzzle${if (solved == 1) "" else "s"}."
-                    passed -> "You solved $solved of ${state.results.size}."
-                    else -> "You solved $solved of ${state.results.size}. Solve ${PuzzleLevels.TO_PASS} to pass."
-                }
-                Text(body, style = CtType.Body.copy(color = CtColors.Text))
+                Text("You solved $solved of ${state.results.size}.", style = CtType.Body.copy(color = CtColors.Text))
             }
         }
-        state.levelResult?.takeIf { it.newlyPassed }?.let { result ->
-            Spacer(Modifier.height(CtSpacing.sm))
-            result.worldCompleted?.let { Text("World complete! Badge earned: ${it.badge}", style = CtType.Label.copy(color = CtColors.Accent)) }
-        }
     }
-    // Everything the run earned, in one place at the end.
-    val bonus = state.levelResult?.takeIf { it.newlyPassed }?.bonusXp ?: 0
-    Row(horizontalArrangement = Arrangement.spacedBy(CtSpacing.md)) {
+    state.rating?.let { rating ->
+        val delta = state.runRatingDelta
         CtStatTile(
-            value = "+${state.runXp + bonus}",
-            label = if (bonus > 0) "XP earned, with a $bonus bonus" else "XP earned",
-            icon = Icons.Rounded.Star,
+            value = "$rating",
+            label = "Rating, " + if (delta >= 0) "+$delta" else "$delta",
+            icon = Icons.AutoMirrored.Rounded.TrendingUp,
             accent = CtColors.Accent,
-            modifier = Modifier.weight(1f),
-        )
-        state.rating?.let { rating ->
-            val delta = state.runRatingDelta
-            CtStatTile(
-                value = "$rating",
-                label = "Rating, " + if (delta >= 0) "+$delta" else "$delta",
-                icon = Icons.AutoMirrored.Rounded.TrendingUp,
-                accent = CtColors.Accent,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-    if (level != null) {
-        if (passed && level < PuzzleLevels.COUNT) {
-            CtButton(text = "Next level", icon = Icons.AutoMirrored.Rounded.ArrowForward, onClick = { onPlayLevel(level + 1) }, modifier = Modifier.fillMaxWidth())
-        }
-        CtButton(
-            text = "Play level $level again",
-            icon = Icons.Rounded.Refresh,
-            style = if (passed) CtButtonStyle.Secondary else CtButtonStyle.Primary,
-            onClick = { onPlayLevel(level) },
             modifier = Modifier.fillMaxWidth(),
         )
     }

@@ -143,3 +143,50 @@ class RushSelector(
         fun startFor(rating: Int): Int = (rating - 300).coerceAtLeast(PuzzleRating.MIN)
     }
 }
+
+/**
+ * Practise: an endless mix at the player's own level. Every puzzle is chosen for the rating as it
+ * is at that moment, new ones first, and never the same kind of puzzle over and over: the last few
+ * themes are skipped, and so is the goal just played (mate, winning material and so on), while
+ * there is anything else to offer.
+ */
+class PractiseSelector(
+    private val pack: PuzzlePack,
+    private val avoid: Set<String>,
+    seed: Long,
+) {
+    private val random = Random(seed)
+    private val used = HashSet<String>()
+    private val lastThemes = ArrayDeque<String>()
+    private var lastGoal: PuzzleGoal? = null
+
+    fun next(rating: Int): Puzzle? {
+        val puzzle = pick(rating) { it.id !in used && it.id !in avoid } ?: pick(rating) { it.id !in used } ?: return null
+        used += puzzle.id
+        lastGoal = PuzzleGoal.of(puzzle)
+        lastThemes.addLast(puzzle.primaryTheme)
+        if (lastThemes.size > THEMES_APART) lastThemes.removeFirst()
+        return puzzle
+    }
+
+    private fun pick(rating: Int, allowed: (Puzzle) -> Boolean): Puzzle? {
+        var window = 100
+        while (window <= 3200) {
+            val near = pack.puzzles.filter { abs(it.rating - rating) <= window && allowed(it) }
+            if (near.size >= ENOUGH || (near.isNotEmpty() && window == 3200)) {
+                val varied = near.filter { it.primaryTheme !in lastThemes && PuzzleGoal.of(it) != lastGoal }
+                    .ifEmpty { near.filter { it.primaryTheme !in lastThemes } }
+                    .ifEmpty { near }
+                return varied[random.nextInt(varied.size)]
+            }
+            window *= 2
+        }
+        return null
+    }
+
+    private companion object {
+        const val THEMES_APART = 3
+        /** Widen the search until there are this many to choose from. */
+        const val ENOUGH = 12
+    }
+}

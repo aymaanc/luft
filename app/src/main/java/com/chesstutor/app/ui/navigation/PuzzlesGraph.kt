@@ -1,5 +1,6 @@
 package com.chesstutor.app.ui.navigation
 
+import com.chesstutor.app.core.Position
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,7 +26,7 @@ import com.chesstutor.app.feature.puzzles.PuzzlesViewModel
 import com.chesstutor.app.navigation.AppRoutes
 import com.chesstutor.app.navigation.TopTab
 
-/** The Puzzles tab: the hub, levels, modes, mistake review and the puzzle player. */
+/** The Puzzles tab: the hub, modes, mistake review and the puzzle player. */
 internal fun NavGraphBuilder.puzzlesGraph(shell: Shell) = with(shell) {
     navigation(startDestination = TopTab.PUZZLES.startRoute, route = TopTab.PUZZLES.graphRoute) {
         composable(TopTab.PUZZLES.startRoute) { entry ->
@@ -34,8 +35,8 @@ internal fun NavGraphBuilder.puzzlesGraph(shell: Shell) = with(shell) {
             PuzzlesHomeScreen(
                 state = home,
                 dueReviewCount = dueReviews,
-                onPlayLevel = { level ->
-                    puzzles.startLevel(level)
+                onPractise = {
+                    puzzles.startPractise()
                     navController.navigate(AppRoutes.PUZZLE_PLAYER) { launchSingleTop = true }
                 },
                 onOpenModes = { navController.navigate(AppRoutes.PUZZLE_MODES) { launchSingleTop = true } },
@@ -152,8 +153,7 @@ internal fun NavGraphBuilder.puzzlesGraph(shell: Shell) = with(shell) {
                 player = player,
                 settings = state.appSettings,
                 onFeedback = viewModel::playBoardFeedback,
-                onAnalyse = { fen, line -> navController.navigate(AppRoutes.analysis(fen, line)) },
-                onPlayLevel = puzzles::startLevel,
+                onAnalyse = { fen, line -> navController.navigate(AppRoutes.analysis(fen, line, player = Position.tryFromFen(fen).getOrNull()?.sideToMove)) },
                 onBack = {
                     puzzles.closePlayer()
                     navController.popBackStack()

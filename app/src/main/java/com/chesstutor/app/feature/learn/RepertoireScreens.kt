@@ -1,7 +1,7 @@
 package com.chesstutor.app.feature.learn
 
-import com.chesstutor.app.design.CtBackBar
-import com.chesstutor.app.domain.learn.LessonVideo
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.foundation.border
 import com.chesstutor.app.board.BoardTheme
 import androidx.compose.material.icons.rounded.Extension
 import com.chesstutor.app.design.ctPage
@@ -9,9 +9,7 @@ import androidx.compose.ui.text.style.TextAlign
 import com.chesstutor.app.design.CtChip
 import androidx.compose.material.icons.rounded.Bolt
 import com.chesstutor.app.domain.repertoire.Drills
-import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,16 +39,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.chesstutor.app.R
 import com.chesstutor.app.board.BoardArrow
 import com.chesstutor.app.board.BoardFeedback
 import com.chesstutor.app.board.BoardHost
@@ -105,8 +97,6 @@ data class RepertoireActions(
     val onPunish: () -> Unit = {},
     /** Puzzles from games in this opening (D112). */
     val onTactics: (() -> Unit)? = null,
-    /** The opening's video: it takes the art's place at the top (D112). */
-    val video: LessonVideo? = null,
     /** The board colours and pieces, for the small boards. */
     val boardTheme: BoardTheme = BoardTheme(),
     val onSparring: (() -> Unit)? = null,
@@ -143,13 +133,7 @@ fun RepertoirePage(ui: RepertoireBookUi, actions: RepertoireActions, modifier: M
                 ReadinessRing(ui.readiness)
             }
         }
-        val video = actions.video
-        if (video != null) {
-            // The opening's video sits where the art was and plays right there (D112).
-            CtBackBar(onBack = actions.onBack)
-            VideoFrame(video, autoplay = false, modifier = Modifier.fillMaxWidth().padding(horizontal = CtSpacing.gutter))
-            heading(Modifier.padding(top = CtSpacing.sm))
-        } else {
+        run {
             Box(Modifier.fillMaxWidth().height(236.dp)) {
                 CtArt(CtScene.OPENINGS, Modifier.fillMaxSize(), fadeFrom = 0.45f)
                 CtIconButton(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", onClick = actions.onBack, modifier = Modifier.padding(CtSpacing.xs))
@@ -157,7 +141,7 @@ fun RepertoirePage(ui: RepertoireBookUi, actions: RepertoireActions, modifier: M
             }
         }
         Column(Modifier.padding(start = CtSpacing.gutter, end = CtSpacing.gutter, top = CtSpacing.md), verticalArrangement = Arrangement.spacedBy(CtSpacing.md)) {
-            CupRail(ui)
+            LevelRail(ui)
             Spacer(Modifier.height(CtSpacing.xxs))
             val newLine = ui.nextLine?.let { "New line · $it" } ?: "New line"
             // With nothing new open, the next lines wait in their course.
@@ -311,21 +295,26 @@ private fun VariationList(variations: List<Variation>, onLearn: (List<String>) -
     }
 }
 
-@DrawableRes
-private fun cupOf(level: RepertoireLevel): Int = when (level) {
-    RepertoireLevel.CORE -> R.drawable.medal_cup_bronze
-    RepertoireLevel.STANDARD -> R.drawable.medal_cup_silver
-    RepertoireLevel.DEEP -> R.drawable.medal_cup_gold
-}
-
 private val LevelNames = mapOf(RepertoireLevel.CORE to "Core", RepertoireLevel.STANDARD to "Standard", RepertoireLevel.DEEP to "Deep")
 
-/** Cups not won yet are grey and faint: one treatment, the same everywhere. */
-private val Dull = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
-
-/** The three levels on one rail: a cup each, bright once its level is mastered (D76). */
+/** One level: a tick once it is mastered, a ring while it is the one being learned. */
 @Composable
-private fun CupRail(ui: RepertoireBookUi) {
+private fun LevelMark(won: Boolean, current: Boolean = false) {
+    Box(
+        modifier = Modifier
+            .size(28.dp)
+            .clip(CtShapes.Pill)
+            .background(if (won) CtColors.Success else CtColors.Track)
+            .then(if (current && !won) Modifier.border(2.dp, CtColors.Accent, CtShapes.Pill) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (won) Icon(Icons.Rounded.Check, contentDescription = null, tint = CtColors.OnSuccess, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** The three levels on one rail: a dot each, ticked once its level is mastered (D76). */
+@Composable
+private fun LevelRail(ui: RepertoireBookUi) {
     val open = ui.levels.unlocked
     val current = ui.mastery[open]
     val within = current?.let { if (it.total == 0) 0f else it.settled.toFloat() / it.total } ?: 0f
@@ -336,7 +325,7 @@ private fun CupRail(ui: RepertoireBookUi) {
             val track = CtColors.Track
             val accent = CtColors.Accent
             Canvas(Modifier.fillMaxSize()) {
-                // The rail runs only in the gaps between the cups, never through them.
+                // The rail runs only in the gaps between the dots, never through them.
                 val y = size.height / 2
                 val gap = 28.dp.toPx()
                 val centres = listOf(24.dp.toPx(), size.width / 2, size.width - 24.dp.toPx())
@@ -353,17 +342,7 @@ private fun CupRail(ui: RepertoireBookUi) {
                 RepertoireLevel.entries.forEach { level ->
                     val won = level in ui.levels.masteredAt
                     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                        Image(
-                            painterResource(cupOf(level)),
-                            contentDescription = null,
-                            colorFilter = if (won) null else Dull,
-                            alpha = when {
-                                won -> 1f
-                                level == open -> 0.75f
-                                else -> 0.4f
-                            },
-                            modifier = Modifier.size(40.dp),
-                        )
+                        LevelMark(won = won, current = level == open)
                     }
                 }
             }
@@ -580,14 +559,13 @@ private fun wordsOf(run: RunUi): Pair<String?, String?> = when (val m = run.mome
 }
 
 
-/** A level is won: its cup, what opens next, and the three cups (D76). */
+/** A level is mastered: what opens next, and the three levels (D76). */
 @Composable
 private fun MasteryDialog(run: RunUi, onDismiss: () -> Unit) {
     val level = run.mastered
     CtDialog(visible = level != null, onDismiss = onDismiss) {
         if (level == null) return@CtDialog
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(CtSpacing.sm)) {
-            Image(painterResource(cupOf(level)), contentDescription = null, modifier = Modifier.size(132.dp))
             val next = RepertoireLevel.entries.getOrNull(level.ordinal + 1)
             Text(
                 if (next == null) "${run.masteredBook ?: run.title} mastered" else "${LevelNames.getValue(level)} mastered",
@@ -598,11 +576,11 @@ private fun MasteryDialog(run: RunUi, onDismiss: () -> Unit) {
                 style = CtType.Body.copy(color = CtColors.Text2),
             )
             Row(Modifier.padding(vertical = CtSpacing.sm), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                RepertoireLevel.entries.forEach { cup ->
-                    val won = cup.ordinal <= level.ordinal
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Image(painterResource(cupOf(cup)), contentDescription = null, colorFilter = if (won) null else Dull, alpha = if (won) 1f else 0.4f, modifier = Modifier.size(40.dp))
-                        Text(LevelNames.getValue(cup), style = CtType.Caption.copy(color = if (won) CtColors.Text else CtColors.Text2))
+                RepertoireLevel.entries.forEach { each ->
+                    val won = each.ordinal <= level.ordinal
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(CtSpacing.xs)) {
+                        LevelMark(won)
+                        Text(LevelNames.getValue(each), style = CtType.Caption.copy(color = if (won) CtColors.Text else CtColors.Text2))
                     }
                 }
             }

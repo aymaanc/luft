@@ -1,5 +1,8 @@
 package com.chesstutor.app.feature.play
 
+import kotlinx.coroutines.delay
+import com.chesstutor.app.domain.opening.GuideStep
+import com.chesstutor.app.domain.account.MoveQuality
 import com.chesstutor.app.board.BoardSound
 import com.chesstutor.app.board.MarkKind
 import com.chesstutor.app.core.LegalMoveGenerator
@@ -11,7 +14,6 @@ import com.chesstutor.app.domain.MoveChoice
 import com.chesstutor.app.domain.bot.BotBrain
 import com.chesstutor.app.domain.bot.BotProfile
 import com.chesstutor.app.domain.bot.BotRoster
-import com.chesstutor.app.domain.bot.ChatLevel
 import com.chesstutor.app.domain.bot.ResignPolicy
 import com.chesstutor.app.domain.game.GameEnd
 import com.chesstutor.app.domain.game.GameRules
@@ -48,11 +50,12 @@ import kotlin.random.Random
 class BotGameTest {
 
     /** Plays the first legal move with a fixed score (White's view); suggests e2e4 as a hint. */
-    private class FakeEngine(var whiteScore: Int = 0) : EngineService {
+    private class FakeEngine(var whiteScore: Int = 0, var slowMs: Long = 0) : EngineService {
         override val status: StateFlow<EngineStatus> = MutableStateFlow(EngineStatus())
         override suspend fun bestMove(fen: String, movetimeMs: Int): MoveChoice = MoveChoice.fromUci("e2e4")
         override suspend fun evaluate(fen: String, movetimeMs: Int): EngineEvaluation = EngineEvaluation(centipawns = whiteScore)
         override suspend fun analyse(fen: String, lines: Int, movetimeMs: Int): List<EngineLine> {
+            if (slowMs > 0) delay(slowMs)
             val first = LegalMoveGenerator.generateLegalMoves(Position.fromFen(fen)).firstOrNull() ?: return emptyList()
             return listOf(EngineLine(1, listOf(first.uci), whiteScore))
         }
@@ -81,10 +84,9 @@ class BotGameTest {
         resume: List<String> = emptyList(),
         battle: BattleChoice? = null,
         watch: BotProfile? = null,
-        chat: ChatLevel = ChatLevel.SOME,
     ) = BotGame(
         GameSetup(bot, color, rules, fen, watch), BotBrain(engine, Random(7)), engine, { tree }, games, scope,
-        clock = { scheduler.currentTime }, resumeMoves = resume, battle = battle, random = Random(11), chatLevel = { chat },
+        clock = { scheduler.currentTime }, resumeMoves = resume, battle = battle, random = Random(11),
     ).also { it.start(); step() }
 
     private fun BotGame.play(uci: String) {
@@ -291,39 +293,158 @@ class BotGameTest {
     }
 
     @Test
-    fun theBotGreetsAndChatsUnlessChatIsOff() {
-        val chatty = game(chat = ChatLevel.LOTS)
-        assertEquals("Wayne greets in his own words", PieceColor.BLACK, chatty.state.value.chat?.speaker)
-        assertTrue(chatty.state.value.chat!!.text.isNotBlank())
-        step(6_000)
-        assertNull("lines fade after a few seconds", chatty.state.value.chat)
-        assertNull(game(chat = ChatLevel.OFF).state.value.chat)
-    }
-
-    @Test
-    fun theBotNoticesAPlayerBlunder() {
-        val g = game(fen = "4k3/8/8/8/8/8/3QQ3/4K3 b - - 0 1", color = PieceColor.WHITE, chat = ChatLevel.LOTS)
-        // The bot (Black) moves first; the engine then sees White far better, then far worse.
-        engine.whiteScore = 0
+    fun liveIconsGradeBothSidesAndATakebackClearsThem() {
+        val g = game()
+        g.play("e2e4")
         step(5_000)
-        // The bot judges the position as soon as the player has moved.
+        assertTrue("off by default", g.state.value.grades.isEmpty())
+
+        g.takeBack()
+        g.setLiveGrades(true)
+        step(1_000)
+        // The engine's first choice is always the first legal move and every score is level.
+        g.play("h2h4")
+        step(5_000)
+        assertEquals(setOf(1, 2), g.state.value.grades.keys)
+
         engine.whiteScore = -900
-        g.play(LegalMoveGenerator.generateLegalMoves(g.session.game.position).first().uci)
+        g.play("g2g4")
         step(5_000)
-        val said = g.state.value.chat?.text.orEmpty()
-        assertTrue("got: $said", said.contains("gift") || said.contains("second"))
+        assertEquals(MoveQuality.BLUNDER, g.state.value.grades[3])
+
+        g.takeBack()
+        assertEquals(setOf(1, 2), g.state.value.grades.keys)
+        g.setLiveGrades(false)
+        assertTrue(g.state.value.grades.isEmpty())
     }
 
-    /** Phone test 3 Nov: only one watched bot talked, and it sounded as if it spoke to the player. */
     @Test
-    fun watchedBotsGreetEachOtherByName() {
-        val g = game(color = PieceColor.WHITE, watch = BotRoster.byId("juno")!!.profile.copy(mistakeLevel = 0f), chat = ChatLevel.LOTS)
-        val first = g.state.value.chatOf(PieceColor.WHITE)?.text.orEmpty()
-        assertTrue("Juno, White, greets Wayne: $first", first.startsWith("Wayne, "))
-        repeat(20) { if (g.session.moves.isEmpty()) step(250) }
-        val answer = g.state.value.chatOf(PieceColor.BLACK)?.text.orEmpty()
-        assertTrue("Wayne answers Juno: $answer", answer.startsWith("Juno, "))
-        assertEquals("both lines show, one a side", first, g.state.value.chatOf(PieceColor.WHITE)?.text)
+    fun movesAreExplainedWithoutIconsAndFollowTheGame() {
+        val g = game()
+        g.play("e2e4")
+        step(5_000)
+        assertNull("off by default", g.state.value.reasons)
+
+        g.setLiveGrades(on = false, reasons = true)
+        step(1_000)
+        assertEquals("switched on in the middle, the last moves are explained", setOf(1, 2), g.state.value.reasons?.keys)
+        assertTrue("the icons are a switch of their own", g.state.value.grades.isEmpty())
+
+        engine.whiteScore = -900
+        g.play("e1e2")
+        step(5_000)
+        assertEquals("Your king to e2 is a blunder", g.state.value.reasons?.get(3)?.headline)
+        assertFalse(g.state.value.reasons.toString(), "Best was" in g.state.value.reasons.toString())
+
+        g.takeBack()
+        assertEquals(setOf(1, 2), g.state.value.reasons?.keys)
+        g.setLiveGrades(on = false, reasons = false)
+        assertNull(g.state.value.reasons)
+    }
+
+    @Test
+    fun aConfirmedMoveCountsOnlyWhenItIsAnswered() {
+        val g = game(rules = GameRules(timeControl = TimeControl(60_000, 0)))
+        g.setMoveChecks(confirm = true, guard = false)
+        g.play("e2e4")
+        assertEquals(MoveCheck.CONFIRM, g.state.value.pending)
+        assertEquals("the move shows but is not played", emptyList<String>(), g.playedMoves)
+        assertNull(g.session.state.value.movable)
+        step(2_000)
+        assertEquals("the player's own time runs", 58_000L to 60_000L, g.liveClocks)
+        assertEquals("the bot waits", 1, g.session.moves.size)
+
+        g.withdrawMove()
+        assertEquals(0, g.session.moves.size)
+        assertEquals(PieceColor.WHITE, g.session.state.value.movable)
+        assertEquals(0, g.state.value.takebacksUsed)
+
+        g.play("d2d4")
+        g.confirmMove()
+        step(5_000)
+        assertEquals(listOf("d2d4"), g.playedMoves.take(1))
+        assertEquals(2, g.session.moves.size)
+        assertNull(g.state.value.pending)
+    }
+
+    @Test
+    fun resigningWithAMoveInHandLeavesItOut() {
+        val g = game()
+        g.setMoveChecks(confirm = true, guard = false)
+        g.play("e2e4")
+        g.resign()
+        step()
+        assertEquals(GamePhase.OVER, g.state.value.phase)
+        assertEquals(0, g.session.moves.size)
+        assertNull(g.state.value.pending)
+    }
+
+    @Test
+    fun theGuardAsksBeforeABlunderAndLetsOtherMovesThrough() {
+        val g = game()
+        g.setMoveChecks(confirm = false, guard = true)
+        step(1_000)
+        g.play("h2h4")
+        assertNull("a level move just goes", g.state.value.pending)
+        step(5_000)
+        assertEquals(2, g.session.moves.size)
+
+        engine.whiteScore = -900
+        g.play("g2g4")
+        assertEquals(MoveCheck.BLUNDER, g.state.value.pending)
+        step(5_000)
+        assertEquals("nothing is played meanwhile", 3, g.session.moves.size)
+        assertTrue("live icons are off, so it shows no grade", g.state.value.grades.isEmpty())
+        g.withdrawMove()
+        g.play("g2g4")
+        assertEquals("it asks again", MoveCheck.BLUNDER, g.state.value.pending)
+        g.confirmMove()
+        step(5_000)
+        assertEquals(4, g.session.moves.size)
+    }
+
+    @Test
+    fun theGuardNeverHoldsAMoveBackWhenTheEngineIsSlow() {
+        engine.slowMs = 60_000
+        val g = game()
+        g.setMoveChecks(confirm = false, guard = true)
+        g.play("e2e4")
+        assertEquals(MoveCheck.CHECKING, g.state.value.pending)
+        step(1_600)
+        assertNull(g.state.value.pending)
+        assertEquals(GamePhase.BOT_TURN, g.state.value.phase)
+        engine.slowMs = 0
+    }
+
+    @Test
+    fun aMateIsGradedAtTheEndOfTheGame() {
+        val g = game(fen = "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1")
+        g.setLiveGrades(true)
+        step(1_000)
+        g.play("a1a8")
+        assertEquals(GamePhase.OVER, g.state.value.phase)
+        assertTrue(1 in g.state.value.grades)
+    }
+
+    @Test
+    fun theOpeningOverlayShowsTheNextMoveAndSaysWhenTheBotLeaves() {
+        val g = game()
+        assertNull("off by default", g.state.value.guide)
+        g.setOpeningGuide(setOf("Italian Game"))
+        step()
+        assertEquals(GuideStep.Next("e2e4"), g.state.value.guide)
+        g.play("e2e4")
+        step(5_000)
+        assertEquals("d7d5", g.session.moves.last().uci)
+        assertEquals(PieceColor.BLACK, (g.state.value.guide as GuideStep.Left).by)
+
+        g.setOpeningGuide(emptySet())
+        step()
+        assertTrue("any book move", g.state.value.guide is GuideStep.Next)
+        g.setOpeningGuide(null)
+        assertNull(g.state.value.guide)
+
+        assertFalse("not from a set-up position", game(fen = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1").canGuide)
     }
 
     @Test

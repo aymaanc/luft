@@ -90,7 +90,9 @@ class EngineHealthReportTest {
             report(EngineSource.NATIVE, null).verdict
         )
         assertEquals(EngineHealthReport.Verdict.USING_FALLBACK, report(EngineSource.LITE, null).verdict)
-        assertEquals(EngineHealthReport.Verdict.USING_FALLBACK, report(EngineSource.CLOUD, null).verdict)
+        // Stockfish 11 (the Lite build) has no network, so none is missing.
+        assertEquals(EngineHealthReport.Verdict.HEALTHY_CLASSIC, report(EngineSource.NATIVE, null).copy(expectsNetwork = false).verdict)
+        assertEquals(EngineHealthReport.Verdict.USING_FALLBACK, report(EngineSource.LITE, null).copy(expectsNetwork = false).verdict)
     }
 
     @Test

@@ -4,7 +4,6 @@ import com.chesstutor.app.design.CtTopBar
 import com.chesstutor.app.feature.play.rememberTalk
 import com.chesstutor.app.feature.play.TalkLine
 import com.chesstutor.app.feature.play.Talk
-import com.chesstutor.app.design.CtMascotArt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -29,10 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.chesstutor.app.board.BoardArrow
@@ -43,11 +37,9 @@ import com.chesstutor.app.board.MarkKind
 import com.chesstutor.app.board.SquareRing
 import com.chesstutor.app.core.PieceColor
 import com.chesstutor.app.core.Square
-import com.chesstutor.app.design.CtBackBar
 import com.chesstutor.app.design.CtBoardScreen
 import com.chesstutor.app.design.CtButton
 import com.chesstutor.app.design.CtButtonStyle
-import com.chesstutor.app.design.CtChip
 import com.chesstutor.app.design.CtColors
 import com.chesstutor.app.design.CtControl
 import com.chesstutor.app.design.CtScreenBackground
@@ -128,11 +120,11 @@ fun PositionRunScreen(
         title = run.set.title,
         onBack = onBack,
         modifier = modifier,
-        // The talking coach, as in games, puzzles and Learn drills (D97); the run's dots go under the board.
+        // The instruction; the run's dots go under the board.
         zone = {
             val line = coachLine(run)
             val talk = rememberTalk(listOf(TalkLine("${run.index}:${run.end}:$line".hashCode(), line)), key = run.set.title)
-            Talk(avatar = { CtMascotArt(settings.mascot, height = 76.dp) }, lines = talk)
+            Talk(lines = talk)
         },
         board = {
             BoardHost(

@@ -68,7 +68,7 @@ class CrashLog(private val file: File) {
 
         /** The app and phone a crash happened on: version, Android version and model. */
         fun about(appVersion: String): String =
-            "Chess Tutor $appVersion · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}"
+            "Luft $appVersion · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}"
 
         private fun timeLabel(at: Long): String =
             SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.ROOT).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(at))

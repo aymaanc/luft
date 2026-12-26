@@ -19,14 +19,14 @@ class PlayerPictureTest {
 
     @Test
     fun everyChoiceSurvivesBeingStored() {
-        listOf(PlayerPicture.None, PlayerPicture.Face("juno"), PlayerPicture.Coach("pip"), PlayerPicture.Photo(1234L)).forEach {
+        listOf(PlayerPicture.None, PlayerPicture.Face("juno"), PlayerPicture.Photo(1234L)).forEach {
             assertEquals(it, PlayerPicture.decode(it.encoded))
         }
     }
 
     @Test
     fun anythingUnreadableFallsBackToTheInitial() {
-        listOf("", "nonsense", "face:", "coach:", "photo:", "photo:soon").forEach {
+        listOf("", "nonsense", "face:", "coach:", "coach:pip", "photo:", "photo:soon").forEach {
             assertEquals(it, PlayerPicture.None, PlayerPicture.decode(it))
         }
     }

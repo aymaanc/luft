@@ -73,6 +73,8 @@ fun CtTextField(
     label: String,
     modifier: Modifier = Modifier,
     placeholder: String? = null,
+    /** Above 1 the field takes several lines and scrolls past this many. */
+    maxLines: Int = 1,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         Text(text = label, style = CtType.Label)
@@ -80,7 +82,8 @@ fun CtTextField(
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
-            singleLine = true,
+            singleLine = maxLines == 1,
+            maxLines = maxLines,
             textStyle = CtType.Body.copy(color = CtColors.Text),
             cursorBrush = SolidColor(CtColors.Accent),
             modifier = Modifier

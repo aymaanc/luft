@@ -45,4 +45,22 @@ data class NativeEngineConfig(
     val maxNativeFailures: Int = 2,
     /** Upper bound on MultiPV lines, to keep phone searches fast. */
     val maxMultiPv: Int = 5,
-)
+    /** The UCI_Elo range this Stockfish accepts; it ignores anything outside. */
+    val minUciElo: Int = 1320,
+    val maxUciElo: Int = 3190,
+    /** False for Stockfish 11 (the Lite build), which has no neural network to report. */
+    val hasNetwork: Boolean = true,
+) {
+    companion object {
+        private const val SMALL_HASH_MB = 16
+
+        /**
+         * The tuning for this phone. On one with little memory, or a 32-bit one (old and slow), the
+         * engine gets one thread and a small table, so Android does not close the app to free memory.
+         */
+        fun forPhone(modest: Boolean, minUciElo: Int, maxUciElo: Int, hasNetwork: Boolean): NativeEngineConfig {
+            val base = NativeEngineConfig(minUciElo = minUciElo, maxUciElo = maxUciElo, hasNetwork = hasNetwork)
+            return if (modest) base.copy(threads = 1, hashMb = SMALL_HASH_MB) else base
+        }
+    }
+}

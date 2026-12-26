@@ -1,4 +1,4 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Used through the appLabel manifest placeholder (app/build.gradle.kts), which lint cannot see. -->
-    <string name="app_name" tools:ignore="UnusedResources">Chess Tutor</string>
+    <string name="app_name" tools:ignore="UnusedResources">Luft</string>
 </resources>

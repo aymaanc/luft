@@ -11,7 +11,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.chesstutor.app.board.PieceSet
 import com.chesstutor.app.data.settings.AppSettings
 import com.chesstutor.app.design.CtTheme
-import com.chesstutor.app.domain.Mascot
 import com.chesstutor.app.navigation.StartingLevel
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
@@ -21,7 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** The first run (D46): the coach asks the player's name, then where to start. */
+/** The first run (D46): it asks the player's name, then where to start. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w400dp-h900dp-xxhdpi")
@@ -36,10 +35,10 @@ class FirstRunScreenTest {
         var level: StartingLevel? = null
         compose.setContent {
             CtTheme(reduceMotion = true) {
-                FirstRunScreen(mascot = Mascot.PIP, pieceSet = PieceSet.DEFAULT, onName = { name = it }, onStartingLevel = { level = it })
+                FirstRunScreen(pieceSet = PieceSet.DEFAULT, onName = { name = it }, onStartingLevel = { level = it })
             }
         }
-        compose.onNodeWithText("Hi, I'm Pip").assertExists()
+        compose.onNodeWithText("Welcome to Luft").assertExists()
         compose.onNodeWithText("Continue").assertIsNotEnabled()
         compose.onNodeWithContentDescription("Your name").performTextInput("  Kenny ")
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/first_run_name.png")
@@ -56,7 +55,7 @@ class FirstRunScreenTest {
         var name: String? = null
         compose.setContent {
             CtTheme(reduceMotion = true) {
-                FirstRunScreen(mascot = Mascot.PIP, pieceSet = PieceSet.DEFAULT, onName = { name = it }, onStartingLevel = {})
+                FirstRunScreen(pieceSet = PieceSet.DEFAULT, onName = { name = it }, onStartingLevel = {})
             }
         }
         compose.onNodeWithText("Skip").performClick()
@@ -65,9 +64,9 @@ class FirstRunScreenTest {
     }
 
     @Test
-    fun theGreetingUsesTheNameElseTheLinkedUsername() {
-        assertEquals("Kenny", greetingName(AppSettings(playerName = "Kenny"), "kenny_k"))
-        assertEquals("kenny_k", greetingName(AppSettings(), "kenny_k"))
-        assertEquals(null, greetingName(AppSettings(playerName = "  "), null))
+    fun theGreetingUsesTheNameOnceThereIsOne() {
+        assertEquals("Kenny", greetingName(AppSettings(playerName = "Kenny")))
+        assertEquals(null, greetingName(AppSettings()))
+        assertEquals(null, greetingName(AppSettings(playerName = "  ")))
     }
 }

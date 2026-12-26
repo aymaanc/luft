@@ -1,5 +1,9 @@
 package com.chesstutor.app.ui.navigation
 
+import com.chesstutor.app.domain.train.WeaknessCoach
+import com.chesstutor.app.domain.train.OwnMistake
+import com.chesstutor.app.domain.account.GameSummary
+import com.chesstutor.app.domain.account.GameReview
 import com.chesstutor.app.domain.account.GameInsights
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
@@ -74,7 +78,7 @@ internal fun NavGraphBuilder.trainGraph(shell: Shell) = with(shell) {
                         navController.navigate(AppRoutes.learnCategory(com.chesstutor.app.domain.learn.LessonCategory.OPENINGS.key)) { launchSingleTop = true }
                     },
                 ),
-                findings = findings.report.findings.size.takeIf { !findings.loading },
+                findings = (findings.report.findings.size + findings.report.weaknesses.weaknesses.size).takeIf { !findings.loading },
             )
         }
         composable(
@@ -204,8 +208,15 @@ internal fun NavGraphBuilder.trainGraph(shell: Shell) = with(shell) {
             val repertoire = repertoireViewModel()
             val repertoires by repertoire.state.collectAsStateWithLifecycle()
             val positions = positionViewModel()
+            val puzzles = puzzlesViewModel()
+            val context = LocalContext.current.applicationContext
             LaunchedEffect(Unit) { model.refresh() }
             FromYourGamesScreen(
+                onPractise = { weakness ->
+                    puzzles.startWeakness(weakness, AppContainer.provideEngineService(context))
+                    navController.navigate(AppRoutes.PUZZLE_PLAYER) { launchSingleTop = true }
+                },
+                onOpenGame = { id -> navController.navigate(AppRoutes.review(id)) { launchSingleTop = true } },
                 state = findings,
                 theme = state.appSettings.boardTheme,
                 // A repeated mistake's position against Stockfish, which plays the other side.
@@ -276,11 +287,23 @@ internal fun Shell.findingsViewModel(): GameFindingsViewModel {
             val games = GameLibrary.summarise(AppContainer.provideGameRepository(context).observeGames().first(), OpeningTree.EMPTY)
             val analysis = AppContainer.provideGameAnalysis(context)
             val analysed = analysis.observeSummaries().first()
-            val reviews = games.filter { it.id in analysed }.associate { game ->
-                game.id to GameReviewer.review(game.startFen ?: Position.STARTING_FEN, game.moves, analysis.evals(game.id), game.bookPlies)
+            val reviews = HashMap<String, GameReview>()
+            val mistakes = HashMap<GameSummary, List<OwnMistake>>()
+            for (game in games.filter { it.id in analysed }) {
+                val evals = analysis.evals(game.id)
+                val review = GameReviewer.review(game.startFen ?: Position.STARTING_FEN, game.moves, evals, game.bookPlies)
+                reviews[game.id] = review
+                mistakes[game] = WeaknessCoach.mistakes(game, review, evals.associateBy { it.ply })
             }
             val books = AppContainer.provideRepertoireLoader(context).load()
-            FindingsReport(games.size, reviews.size, GameFindings.of(games, books, reviews), GameFindings.openings(games, books), GameInsights.of(games, reviews))
+            FindingsReport(
+                games = games.size,
+                reviewed = reviews.size,
+                findings = GameFindings.of(games, books, reviews),
+                openings = GameFindings.openings(games, books),
+                weaknesses = WeaknessCoach.report(mistakes),
+                insights = GameInsights.of(games, reviews),
+            )
         },
     )
 }

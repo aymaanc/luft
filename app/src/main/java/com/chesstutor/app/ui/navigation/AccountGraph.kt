@@ -1,5 +1,8 @@
 package com.chesstutor.app.ui.navigation
 
+import com.chesstutor.app.feature.account.ImportViewModel
+import com.chesstutor.app.feature.account.ImportState
+import com.chesstutor.app.feature.account.ImportScreen
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -9,7 +12,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
-import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.navigation
@@ -18,7 +20,6 @@ import com.chesstutor.app.data.diagnostics.CrashLog
 import com.chesstutor.app.data.diagnostics.DataReset
 import com.chesstutor.app.data.diagnostics.PerfLog
 import com.chesstutor.app.data.local.AppDatabase
-import com.chesstutor.app.data.network.RatingApiClient
 import com.chesstutor.app.data.settings.PlayerPhoto
 import com.chesstutor.app.data.settings.PlayerPicture
 import com.chesstutor.app.di.AppContainer
@@ -26,6 +27,7 @@ import com.chesstutor.app.domain.PgnFormatter
 import com.chesstutor.app.domain.account.GameFilter
 import com.chesstutor.app.domain.account.TimeClass
 import com.chesstutor.app.domain.learn.OpeningCourses
+import com.chesstutor.app.feature.account.AccountActions
 import com.chesstutor.app.feature.account.AccountScreen
 import com.chesstutor.app.feature.account.AccountViewModel
 import com.chesstutor.app.feature.account.BoardSettingsActions
@@ -56,14 +58,12 @@ internal fun NavGraphBuilder.accountGraph(shell: Shell) = with(shell) {
             val games by account.games.collectAsStateWithLifecycle()
             val stats by account.stats.collectAsStateWithLifecycle()
             val dayStreak by account.dayStreak.collectAsStateWithLifecycle()
-            val overview by account.overview.collectAsStateWithLifecycle()
             AccountScreen(
                 state = state,
                 games = games,
                 stats = stats,
                 dayStreak = dayStreak,
-                overview = overview,
-                actions = linkActions.copy(
+                actions = AccountActions(
                     onOpenGame = { id -> navController.navigate(AppRoutes.game(id)) { launchSingleTop = true } },
                     onOpenGames = { filter -> navController.navigate(AppRoutes.games(filter)) { launchSingleTop = true } },
                     onOpenStats = { clock -> navController.navigate(AppRoutes.stats(clock)) { launchSingleTop = true } },
@@ -80,8 +80,8 @@ internal fun NavGraphBuilder.accountGraph(shell: Shell) = with(shell) {
                         navController.navigateToTab(TopTab.PUZZLES)
                         navController.navigate(AppRoutes.puzzleRelated(listOf(theme))) { launchSingleTop = true }
                     },
+                    onAddGames = { navController.navigate(AppRoutes.IMPORT) { launchSingleTop = true } },
                     onOpenSettings = { navController.navigate(AppRoutes.SETTINGS) { launchSingleTop = true } },
-                    onShown = { viewModel.autoSyncLinkedAccount() }
                 )
             )
         }
@@ -95,6 +95,32 @@ internal fun NavGraphBuilder.accountGraph(shell: Shell) = with(shell) {
                 games = games,
                 initialFilter = GameFilter.decode(entry.arguments?.getString(AppRoutes.GAMES_FILTER_ARG).orEmpty()),
                 onOpenGame = { id -> navController.navigate(AppRoutes.game(id)) { launchSingleTop = true } },
+                onBack = { navController.popBackStack() },
+                onAddGames = { navController.navigate(AppRoutes.IMPORT) { launchSingleTop = true } },
+            )
+        }
+        composable(AppRoutes.IMPORT) {
+            val context = LocalContext.current.applicationContext
+            val account = accountViewModel()
+            val model: ImportViewModel = viewModel(factory = ImportViewModel.Factory(AppContainer.provideGameRepository(context)))
+            val import by model.state.collectAsStateWithLifecycle()
+            ImportScreen(
+                state = import,
+                onText = { text -> model.read { text } },
+                onFile = { uri ->
+                    model.read {
+                        withContext(Dispatchers.IO) {
+                            runCatching { context.contentResolver.openInputStream(uri)?.use { ImportViewModel.textOf(it) } }.getOrNull()
+                        }
+                    }
+                },
+                onSave = model::save,
+                onReview = {
+                    // They queue behind one another: there is one engine.
+                    (import as? ImportState.Done)?.added?.take(ImportViewModel.REVIEW_GAMES)?.forEach { account.analyse(it.id) }
+                    navController.popBackStack()
+                },
+                onAgain = model::again,
                 onBack = { navController.popBackStack() },
             )
         }
@@ -149,15 +175,10 @@ internal fun NavGraphBuilder.accountGraph(shell: Shell) = with(shell) {
             val context = LocalContext.current.applicationContext
             SettingsScreen(
                 state = state,
-                accountActions = linkActions,
                 actions = SettingsActions(
-                    updates = AppContainer.provideUpdateCenter(context),
-                    onMascot = viewModel::setMascot,
-                    onChatLevel = viewModel::setChatLevel,
                     onOpenBoardSettings = { navController.navigate(AppRoutes.BOARD_SETTINGS) },
                     onOpenEngineHealth = { navController.navigate(AppRoutes.ENGINE_HEALTH) },
                     onOpenLicences = { navController.navigate(AppRoutes.LICENCES) },
-                    onWhatsNew = { navController.navigate(AppRoutes.WHATS_NEW) { launchSingleTop = true } },
                     onReviewDepth = viewModel::setReviewDepth,
                     onName = viewModel::setPlayerName,
                     onPicture = { picture ->
@@ -165,14 +186,17 @@ internal fun NavGraphBuilder.accountGraph(shell: Shell) = with(shell) {
                         viewModel.setPlayerPicture(picture)
                     },
                     savePhoto = { image -> PlayerPhoto.save(context, image) },
-                    chessComPicture = { username -> RatingApiClient().fetchChessComPicture(username) },
-                    onOnlineEngine = viewModel::setOnlineEngine,
-                    onAppTheme = viewModel::setAppTheme,
                     onAppearance = viewModel::setAppearance,
                     onSound = viewModel::setSoundEnabled,
                     onHaptics = viewModel::setHapticsEnabled,
-                    onSoundPack = viewModel::setSoundPack,
                     onReduceMotion = viewModel::setReduceMotion,
+                    onLiveGrades = viewModel::setLiveGrades,
+                    onLiveReasons = viewModel::setLiveReasons,
+                    onDetailedReasons = viewModel::setDetailedReasons,
+                    onBlunderGuard = viewModel::setBlunderGuard,
+                    onConfirmMoves = viewModel::setConfirmMoves,
+                    onLockMatchLevel = viewModel::setLockMatchLevel,
+                    onOpeningGuide = { viewModel.setOpeningGuide(it, state.appSettings.guideOpenings) },
                     onAutoReview = viewModel::setAutoReview,
                     exportPgn = {
                         AppContainer.provideGameRepository(context).getRecentGames(Int.MAX_VALUE)
@@ -269,7 +293,8 @@ internal fun NavGraphBuilder.accountGraph(shell: Shell) = with(shell) {
                     },
                     onFeedback = viewModel::playBoardFeedback,
                     onBack = { leaveReview() },
-                    onExplore = { fen, line -> navController.navigate(AppRoutes.analysis(fen, line)) },
+                    onDetailed = viewModel::setDetailedReasons,
+                    onExplore = { fen, line -> navController.navigate(AppRoutes.analysis(fen, line, player = review.game?.userColor)) },
                 )
             )
         }
@@ -290,9 +315,8 @@ internal fun NavGraphBuilder.accountGraph(shell: Shell) = with(shell) {
             BoardSettingsScreen(
                 settings = state.appSettings,
                 actions = BoardSettingsActions(
-                    onPieceSet = viewModel::setPieceSet,
-                    onBoardColors = viewModel::setBoardColors,
                     onShowCoordinates = viewModel::setShowCoordinates,
+                    onSquareNames = viewModel::setSquareNames,
                     onShowLegalDots = viewModel::setShowLegalDots,
                     onAutoQueen = viewModel::setAutoQueen,
                     onOrientation = viewModel::setBoardOrientation,
@@ -318,7 +342,6 @@ internal fun Shell.accountViewModel(): AccountViewModel {
             reviews = AppContainer.provideReviewRepository(context),
             trainingSources = trainingSources(context),
             reviewDepth = { AppContainer.provideSettingsStore(context).settings.first().reviewDepth },
-            cloud = com.chesstutor.app.data.network.LichessCloudEvals(),
             activityDays = AppContainer.provideActivityDays(context),
         ),
     )

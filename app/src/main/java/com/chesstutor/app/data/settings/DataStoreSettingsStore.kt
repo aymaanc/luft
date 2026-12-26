@@ -18,7 +18,11 @@ import java.io.IOException
 private val Context.appSettingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "app_settings")
 
 /** [SettingsStore] backed by Jetpack DataStore (Preferences). */
-class DataStoreSettingsStore(context: Context) : SettingsStore {
+class DataStoreSettingsStore(
+    context: Context,
+    /** What a setting is until the player changes it; a slow phone starts lighter. */
+    private val defaults: AppSettings = AppSettings(),
+) : SettingsStore {
     private val store = context.applicationContext.appSettingsDataStore
 
     override val settings: Flow<AppSettings> = store.data
@@ -26,12 +30,12 @@ class DataStoreSettingsStore(context: Context) : SettingsStore {
             // A damaged file must not crash the app: fall back to defaults.
             if (error is IOException) emit(emptyPreferences()) else throw error
         }
-        .map { prefs -> AppSettingsCodec.decode(prefs.toNamedMap()) }
+        .map { prefs -> AppSettingsCodec.decode(prefs.toNamedMap(), defaults) }
         .distinctUntilChanged()
 
     override suspend fun update(transform: (AppSettings) -> AppSettings) {
         store.edit { prefs ->
-            val next = transform(AppSettingsCodec.decode(prefs.toNamedMap()))
+            val next = transform(AppSettingsCodec.decode(prefs.toNamedMap(), defaults))
             prefs.write(AppSettingsCodec.encode(next))
         }
     }

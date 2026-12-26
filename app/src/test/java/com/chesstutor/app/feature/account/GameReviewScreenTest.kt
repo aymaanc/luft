@@ -94,15 +94,15 @@ class GameReviewScreenTest {
                 GameReviewScreen(state = state(evals), settings = AppSettings(), engine = null, actions = ReviewActions(), startPly = 6)
             }
         }
-        compose.onNodeWithText("Knight to f6 is a blunder").assertExists()
-        compose.onNodeWithText("It allows mate in 1, starting with queen takes f7. Best was pawn to g6.").assertExists()
+        compose.onNodeWithText("Your knight to f6 is a blunder").assertExists()
+        compose.onNodeWithText("It allows mate in 1, starting with queen takes f7. Best was pawn to g6, which attacks the queen and defends your pawn on f7.").assertExists()
         // The evaluation shows in the verdict row and on the eval bar.
         compose.onAllNodesWithText("M1").assertCountEquals(2)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/account_review_blunder.png")
 
         val boardBefore = compose.onNodeWithTag(CtBoardScreenTags.BOARD).getBoundsInRoot()
         compose.onNodeWithContentDescription("Next move").performClick()
-        compose.onNodeWithText("Queen takes f7 is best").assertExists()
+        compose.onNodeWithText("Your opponent's queen takes f7 is best").assertExists()
         compose.onNodeWithText("Checkmate!").assertExists()
         // D39: a new verdict and a new comment never move the board.
         assertEquals(boardBefore, compose.onNodeWithTag(CtBoardScreenTags.BOARD).getBoundsInRoot())
@@ -110,6 +110,56 @@ class GameReviewScreenTest {
         compose.onNodeWithContentDescription("More options").performClick()
         compose.onNodeWithText("Summary").performClick()
         compose.onNodeWithText("Start review").assertExists()
+    }
+
+    @Test
+    fun showWhyPlaysThePunishment() {
+        compose.setContent {
+            CtTheme(reduceMotion = true) {
+                GameReviewScreen(state = state(evals), settings = AppSettings(), engine = null, actions = ReviewActions(), startPly = 6)
+            }
+        }
+        compose.onNodeWithText("Show why").performClick()
+        compose.mainClock.advanceTimeBy(2_000)
+        // The mate is also what happened in the game, so the board is on the game's own next move.
+        compose.onNodeWithText("Your opponent's queen takes f7 is best").assertExists()
+    }
+
+    @Test
+    fun retryAsksForABetterMoveAndHidesTheAnswer() {
+        compose.setContent {
+            CtTheme(reduceMotion = true) {
+                GameReviewScreen(state = state(evals), settings = AppSettings(), engine = null, actions = ReviewActions(), startPly = 6)
+            }
+        }
+        compose.onNodeWithText("Retry").performClick()
+        compose.onNodeWithText("Find a better move").assertExists()
+        compose.onNodeWithText("Best was pawn to g6", substring = true).assertDoesNotExist()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/account_review_retry.png")
+        compose.onNodeWithText("Back to game").performClick()
+        compose.onNodeWithText("Your knight to f6 is a blunder").assertExists()
+    }
+
+    @Test
+    fun aRetryIsJudgedLikeAReview() = kotlinx.coroutines.runBlocking {
+        val slip = GameReviewer.review(Position.STARTING_FEN, moves, evals).move(6)!!
+        val before = Position.fromFen(slip.fenBefore)
+        fun after(uci: String) = GameReviewer.positions(slip.fenBefore, listOf(uci))[1]
+        assertEquals(RetryVerdict.Yes(best = true), judgeRetry(slip, before, "g7g6", after("g7g6"), evals[5], null))
+        assertEquals(RetryVerdict.No(same = true), judgeRetry(slip, before, "g8f6", after("g8f6"), evals[5], null))
+        assertEquals("without an engine only the best move counts", RetryVerdict.No(same = false), judgeRetry(slip, before, "d8e7", after("d8e7"), evals[5], null))
+    }
+
+    @Test
+    fun howGradesWorkIsExplained() {
+        compose.setContent {
+            CtTheme(reduceMotion = true) {
+                GameReviewScreen(state = state(evals), settings = AppSettings(), engine = null, actions = ReviewActions(), startPly = 6)
+            }
+        }
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("How grades work").performClick()
+        compose.onNodeWithText("winning chances", substring = true).assertExists()
     }
 
     @Test
@@ -122,7 +172,7 @@ class GameReviewScreenTest {
         compose.onNodeWithContentDescription("Show best").performClick()
         compose.onNodeWithText("A side line").assertExists()
         compose.onNodeWithText("Back to the game").performClick()
-        compose.onNodeWithText("Knight to f6 is a blunder").assertExists()
+        compose.onNodeWithText("Your knight to f6 is a blunder").assertExists()
     }
 
     @Test
@@ -152,7 +202,7 @@ class GameReviewScreenTest {
             }
         }
         compose.onNodeWithText("Analysing position 3 of 8").assertDoesNotExist()
-        compose.onNodeWithText("I'm going through your game move by move. The graph fills in as I go.").assertExists()
+        compose.onNodeWithText("Checking your game move by move. The graph fills in along the way.").assertExists()
         compose.onNodeWithContentDescription("Evaluation graph. Tap to jump to a move.").assertExists()
     }
 
@@ -169,7 +219,7 @@ class GameReviewScreenTest {
             }
         }
         compose.onNodeWithText("Checking each move more deeply").assertExists()
-        compose.onNodeWithText("I'm going through your game move by move. The graph fills in as I go.").assertDoesNotExist()
+        compose.onNodeWithText("Checking your game move by move. The graph fills in along the way.").assertDoesNotExist()
         compose.onNodeWithText("Key moments").assertExists()
     }
 
@@ -184,7 +234,7 @@ class GameReviewScreenTest {
         compose.mainClock.advanceTimeBy(10_000)
         compose.waitForIdle()
         // e5, Bc4, Nc6 and Qh5 pass; 3...Nf6 (a blunder) stops it.
-        compose.onNodeWithText("Knight to f6 is a blunder").assertExists()
+        compose.onNodeWithText("Your knight to f6 is a blunder").assertExists()
     }
 
     @Test

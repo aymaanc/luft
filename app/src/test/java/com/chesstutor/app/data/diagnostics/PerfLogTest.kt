@@ -19,13 +19,11 @@ class PerfLogTest {
         PerfLog.startup(9_999)
         PerfLog.timed("Puzzles") { Thread.sleep(5) }
         PerfLog.analysis(AnalysisTiming(positions = 80, millis = 96_000, depth = 14))
-        PerfLog.import(ImportTiming(games = 500, millis = 61_000, source = "Lichess"))
         val lines = speedLines(PerfLog.snapshot.value).toMap()
         assertEquals("the first start-up counts", "1.8 s", lines["App start"])
         assertTrue(lines.getValue("Loading puzzles").endsWith("ms"))
         assertEquals("not yet", lines["Loading openings"])
         assertEquals("80 positions in 96.0 s (1.2 s each, depth 14)", lines["Last game review"])
-        assertEquals("500 games from Lichess in 61.0 s", lines["Last import"])
         PerfLog.reset()
     }
 

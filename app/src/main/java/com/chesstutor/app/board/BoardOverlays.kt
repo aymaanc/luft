@@ -1,5 +1,7 @@
 package com.chesstutor.app.board
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -125,9 +127,12 @@ fun BoardEvalBar(
         )
         // The score sits on the leading side's colour, at that side's end of the bar.
         val atBottom = whiteLeads == whiteAtBottom
+        val score = label.removePrefix("+").removePrefix("-")
+        // The bar has a fixed width, so its number does not grow with the phone's text size.
+        val size = with(LocalDensity.current) { (if (score.length > 3) 8.dp else 11.dp).toSp() }
         Text(
-            text = label.removePrefix("+").removePrefix("-"),
-            style = CtType.Caption.copy(color = if (whiteLeads) SideTones.OnWhite else SideTones.OnBlack),
+            text = score,
+            style = CtType.Caption.copy(color = if (whiteLeads) SideTones.OnWhite else SideTones.OnBlack, fontSize = size, lineHeight = size, letterSpacing = 0.sp),
             maxLines = 1,
             softWrap = false,
             modifier = Modifier

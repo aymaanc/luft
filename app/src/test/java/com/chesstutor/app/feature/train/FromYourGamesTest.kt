@@ -1,5 +1,13 @@
 package com.chesstutor.app.feature.train
 
+import com.chesstutor.app.domain.train.WeaknessTrend
+import com.chesstutor.app.domain.train.WeaknessReport
+import com.chesstutor.app.domain.train.Weakness
+import com.chesstutor.app.domain.train.OwnMistake
+import com.chesstutor.app.domain.account.MistakeCause
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onAllNodesWithText
 import com.chesstutor.app.domain.train.OpeningRecord
@@ -12,7 +20,6 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.chesstutor.app.board.BoardTheme
 import com.chesstutor.app.core.PieceColor
-import com.chesstutor.app.design.AppTheme
 import com.chesstutor.app.design.Appearance
 import com.chesstutor.app.design.CtTheme
 import com.chesstutor.app.domain.train.EndingKind
@@ -89,12 +96,40 @@ class FromYourGamesTest {
     @Test
     fun withNoGamesItSaysWhereToGetThemInTheDark() {
         compose.setContent {
-            CtTheme(theme = AppTheme.PARCHMENT, appearance = Appearance.DARK, reduceMotion = true) {
+            CtTheme(appearance = Appearance.DARK, reduceMotion = true) {
                 FromYourGamesScreen(FindingsState(loading = false), BoardTheme(), onTrainLine = { _, _ -> }, onTrainEnding = {}, onBack = {})
             }
         }
-        compose.onNodeWithText("Import your games in Account, or play a few here.").assertExists()
+        compose.onNodeWithText("Play a few games and review them.").assertExists()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/train_from_games_empty_dark.png")
+    }
+
+    @Test
+    fun theCoachNamesWhatToWorkOnOrHowManyGamesItNeeds() {
+        val example = OwnMistake(
+            "g1", "Nora", 0, 7, MistakeCause.HUNG_PIECE, "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
+            "3... Nd4", "Nf6", "g8f6", null, null, 40.0,
+        )
+        val weakness = Weakness(MistakeCause.HUNG_PIECE, 8, 5, WeaknessTrend.BETTER, List(3) { example })
+        var practised: Weakness? = null
+        var opened: String? = null
+        var shown by mutableStateOf(report.copy(weaknesses = WeaknessReport(14, listOf(weakness))))
+        compose.setContent {
+            CtTheme(reduceMotion = true) {
+                FromYourGamesScreen(FindingsState(loading = false, report = shown), BoardTheme(), onTrainLine = { _, _ -> }, onTrainEnding = {}, onBack = {}, onPractise = { practised = it }, onOpenGame = { opened = it })
+            }
+        }
+        compose.onNodeWithText("Leaving pieces to be taken").assertExists()
+        compose.onNodeWithText("8 times in 5 games · happening less").assertExists()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/train_weaknesses.png")
+        compose.onNodeWithText("Practise").performClick()
+        assertEquals(weakness, practised)
+        compose.onAllNodesWithText("3... Nd4")[0].performClick()
+        assertEquals("g1", opened)
+        shown = report.copy(weaknesses = WeaknessReport(3))
+        compose.onNodeWithText("Review 2 more games", substring = true).assertExists()
+        shown = report.copy(weaknesses = WeaknessReport(14))
+        compose.onNodeWithText("No mistake keeps coming back in your last 14 reviewed games.").assertExists()
     }
 
     @Config(qualifiers = GALLERY_PHONE)

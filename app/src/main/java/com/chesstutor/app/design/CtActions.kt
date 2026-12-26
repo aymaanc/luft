@@ -1,10 +1,10 @@
 package com.chesstutor.app.design
 
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,11 +24,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -180,7 +177,7 @@ fun CtChip(
             Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(CtSpacing.xs))
         }
-        Text(text = text, style = CtType.Label.copy(color = contentColor), maxLines = 1)
+        Text(text = text, style = CtType.Label.copy(color = contentColor), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -315,68 +312,3 @@ fun CtSwitch(checked: Boolean, modifier: Modifier = Modifier) {
 }
 
 private val KNOB_OFF = Color(0xFFFFFFFF)
-
-/**
- * A theme to pick in Settings, drawn in its own colours: a corner of its board, a line of
- * text, a surface and its accent. The selected card has an accent ring and a tick.
- */
-@Composable
-fun CtThemeCard(
-    theme: AppTheme,
-    dark: Boolean,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val p = Palette.of(theme, dark)
-    val reduceMotion = LocalReduceMotion.current
-    val ring by animateColorAsState(
-        targetValue = if (selected) CtColors.Accent else CtColors.Line,
-        animationSpec = tween(if (reduceMotion) 0 else CtMotion.THEME_MS, easing = CtMotion.EaseOut),
-        label = "themeRing",
-    )
-    Column(
-        modifier = modifier
-            .clip(CtShapes.CardSmall)
-            .background(CtColors.Raised)
-            .border(2.dp, ring, CtShapes.CardSmall)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(64.dp)
-                .clip(CtShapes.Chip)
-                .background(Color(p.bg))
-                .padding(CtSpacing.sm),
-            horizontalArrangement = Arrangement.spacedBy(CtSpacing.sm),
-        ) {
-            Column(Modifier.size(48.dp).clip(RoundedCornerShape(4.dp))) {
-                Row(Modifier.weight(1f)) {
-                    Box(Modifier.weight(1f).fillMaxHeight().background(Color(p.boardLight)))
-                    Box(Modifier.weight(1f).fillMaxHeight().background(Color(p.boardDark)))
-                }
-                Row(Modifier.weight(1f)) {
-                    Box(Modifier.weight(1f).fillMaxHeight().background(Color(p.boardDark)))
-                    Box(Modifier.weight(1f).fillMaxHeight().background(Color(p.boardLight)))
-                }
-            }
-            Column(Modifier.weight(1f).padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.fillMaxWidth(0.8f).height(8.dp).clip(CtShapes.Pill).background(Color(p.text)))
-                Box(Modifier.fillMaxWidth(0.55f).height(8.dp).clip(CtShapes.Pill).background(Color(p.surface)))
-                Box(Modifier.padding(top = 2.dp).fillMaxWidth(0.6f).height(14.dp).clip(CtShapes.Pill).background(Color(p.accent)))
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(text = theme.label, style = CtType.Label, modifier = Modifier.weight(1f))
-            Box(
-                modifier = Modifier.size(20.dp).clip(CtShapes.Pill).background(if (selected) CtColors.Accent else Color.Transparent),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = CtColors.Bg, modifier = Modifier.size(14.dp))
-            }
-        }
-    }
-}

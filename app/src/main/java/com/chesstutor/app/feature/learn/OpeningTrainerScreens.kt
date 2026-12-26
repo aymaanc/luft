@@ -3,13 +3,11 @@ package com.chesstutor.app.feature.learn
 import com.chesstutor.app.feature.play.rememberTalk
 import com.chesstutor.app.feature.play.TalkLine
 import com.chesstutor.app.feature.play.Talk
-import com.chesstutor.app.design.CtMascotArt
 import androidx.compose.runtime.remember
 import androidx.compose.material.icons.rounded.Visibility
 import com.chesstutor.app.board.moveListOf
 import com.chesstutor.app.board.BoardMoveList
 import com.chesstutor.app.design.CtControl
-import com.chesstutor.app.design.CtTutor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -36,8 +34,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,7 +57,6 @@ import com.chesstutor.app.design.CtSpacing
 import com.chesstutor.app.design.CtTopBar
 import com.chesstutor.app.design.CtType
 import com.chesstutor.app.design.ctPressable
-import com.chesstutor.app.domain.MascotMood
 import java.util.concurrent.TimeUnit
 
 /**
@@ -243,7 +238,7 @@ fun OpeningDrillScreen(
                 }
             }
             val talk = rememberTalk(listOf(TalkLine("${drill.line.id}:${result != null}:$message".hashCode(), message)), key = drill.line.id)
-            Talk(avatar = { CtMascotArt(settings.mascot, height = 76.dp) }, lines = talk)
+            Talk(lines = talk)
         },
         under = {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
