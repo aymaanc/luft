@@ -6,7 +6,7 @@
 
 No account. No ads. No subscription. No internet permission.
 
-[Download](https://github.com/aymq3/luft/releases/latest) · [What it does](#what-it-does) · [Which version?](#which-version) · [Build it](#build-from-source)
+[Download](https://github.com/aymaanc/luft/releases/latest) · [What it does](#what-it-does) · [Which version?](#which-version) · [Build it](#build-from-source)
 
 <img src=".github/readme/home.png" width="19%" alt="Home screen"> <img src=".github/readme/play.png" width="19%" alt="A game with each move explained"> <img src=".github/readme/review.png" width="19%" alt="Game review"> <img src=".github/readme/learn.png" width="19%" alt="Lessons and openings"> <img src=".github/readme/puzzles.png" width="19%" alt="Puzzles">
 
@@ -47,7 +47,7 @@ Play bots, have every move explained, and practise the mistakes you really make.
 
 Both need Android 7.0 or newer. If Full won't install, use Lite.
 
-**To install:** download the APK from [Releases](https://github.com/aymq3/luft/releases/latest), open it, and allow your browser or file manager to install apps when Android asks. Luft can't update itself, so look here for new versions.
+**To install:** download the APK from [Releases](https://github.com/aymaanc/luft/releases/latest), open it, and allow your browser or file manager to install apps when Android asks. Luft can't update itself, so look here for new versions.
 
 ## How the explanations work
 
@@ -61,7 +61,7 @@ There is no AI chatbot, and nothing leaves your phone.
 - Bot ratings are approximate, and don't match ratings on any website.
 - Luft has been tested on one phone so far (a Motorola One Fusion with Android 11). It hasn't been tried on a very cheap phone yet, and battery use over a long session hasn't been measured.
 
-If an explanation looks wrong, please [open an issue](https://github.com/aymq3/luft/issues) with a screenshot.
+If an explanation looks wrong, please [open an issue](https://github.com/aymaanc/luft/issues) with a screenshot.
 
 ## Build from source
 

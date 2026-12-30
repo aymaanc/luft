@@ -113,7 +113,7 @@ data class SettingsActions(
 )
 
 /** Luft's own source, which the GPL asks to be offered with the app, and the app it is built on. */
-const val SOURCE_URL = "https://github.com/aymq3/luft"
+const val SOURCE_URL = "https://github.com/aymaanc/luft"
 const val ORIGINAL_URL = "https://github.com/Bennykent21/Chess-tutor-app"
 
 /**
@@ -306,7 +306,7 @@ fun SettingsScreen(
                                 }
                                 CtListRow(
                                     title = "Source code",
-                                    subtitle = "github.com/aymq3/luft",
+                                    subtitle = "github.com/aymaanc/luft",
                                     icon = Icons.Rounded.Code,
                                     onClick = { runCatching { uriHandler.openUri(SOURCE_URL) } },
                                 )
